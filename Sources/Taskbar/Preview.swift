@@ -21,6 +21,10 @@ enum BrowserScripting {
         /// 1-based, as AppleScript counts.
         let activeIndex: Int
         let tabs: [Tab]
+
+        var activeTitle: String {
+            tabs.indices.contains(activeIndex - 1) ? tabs[activeIndex - 1].title : ""
+        }
     }
 
     enum Failure: Error, Sendable { case notAllowed, failed }
@@ -121,29 +125,59 @@ enum BrowserScripting {
 
     static func windows(bundleID: String, family: Family) -> Result<[Window], Failure> {
         run(arguments(bundleID, family, "list")).flatMap { text in
-            guard let data = text.data(using: .utf8),
-                  let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return .failure(.failed) }
+            guard let parsed = parseWindows(text) else { return .failure(.failed) }
             // A window the script couldn't read: say why, once.
-            if let error = list.lazy.compactMap({ $0["error"] as? String }).first {
+            if let error = parsed.errors.first {
                 TaskbarLog.write("Browser script couldn't read a \(bundleID) window: \(error.prefix(200))")
             }
-            return .success(list.compactMap { entry in
-                guard let id = entry["id"] as? String ?? (entry["id"] as? NSNumber)?.stringValue else { return nil }
-                func number(_ key: String) -> CGFloat { CGFloat((entry[key] as? NSNumber)?.doubleValue ?? 0) }
-                let titles = entry["titles"] as? [Any] ?? []
-                let urls = entry["urls"] as? [Any] ?? []
-                let tabs = titles.indices.map { index in
-                    Tab(title: titles[index] as? String ?? "",
-                        url: urls.indices.contains(index) ? urls[index] as? String : nil)
-                }
-                return Window(
-                    id: id,
-                    bounds: CGRect(x: number("x"), y: number("y"), width: number("w"), height: number("h")),
-                    activeIndex: (entry["active"] as? NSNumber)?.intValue ?? 1,
-                    tabs: tabs
-                )
-            })
+            return .success(parsed.windows)
         }
+    }
+
+    /// The "list" script's JSON: the windows it read, and why any couldn't be.
+    static func parseWindows(_ text: String) -> (windows: [Window], errors: [String])? {
+        guard let data = text.data(using: .utf8),
+              let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
+        let errors = list.compactMap { $0["error"] as? String }
+        return (list.compactMap { entry in
+            guard let id = entry["id"] as? String ?? (entry["id"] as? NSNumber)?.stringValue else { return nil }
+            func number(_ key: String) -> CGFloat { CGFloat((entry[key] as? NSNumber)?.doubleValue ?? 0) }
+            let titles = entry["titles"] as? [Any] ?? []
+            let urls = entry["urls"] as? [Any] ?? []
+            let tabs = titles.indices.map { index in
+                Tab(title: titles[index] as? String ?? "",
+                    url: urls.indices.contains(index) ? urls[index] as? String : nil)
+            }
+            return Window(
+                id: id,
+                bounds: CGRect(x: number("x"), y: number("y"), width: number("w"), height: number("h")),
+                activeIndex: (entry["active"] as? NSNumber)?.intValue ?? 1,
+                tabs: tabs
+            )
+        }, errors)
+    }
+
+    /// Pairs the browser's windows with the window server's (by index) by
+    /// position and size, using the title to tell apart windows that are the
+    /// same size. If nothing lines up but the counts match, pairs them in order.
+    static func pair(_ browserWindows: [Window], with windows: [(bounds: CGRect, title: String?)]) -> [Int: Window] {
+        var unused = browserWindows
+        func close(_ a: CGRect, _ b: CGRect) -> Bool {
+            abs(a.minX - b.minX) < 4 && abs(a.minY - b.minY) < 4 && abs(a.width - b.width) < 4 && abs(a.height - b.height) < 4
+        }
+        var pairs: [Int: Window] = [:]
+        for (index, window) in windows.enumerated() {
+            let candidates = unused.indices.filter { close(unused[$0].bounds, window.bounds) }
+            var pick = candidates.first
+            if candidates.count > 1, let title = window.title, !title.isEmpty {
+                pick = candidates.first { let active = unused[$0].activeTitle; return !active.isEmpty && title.hasPrefix(active) } ?? pick
+            }
+            if let pick { pairs[index] = unused.remove(at: pick) }
+        }
+        if pairs.isEmpty && unused.count == windows.count {
+            for index in windows.indices { pairs[index] = unused[index] }
+        }
+        return pairs
     }
 
     /// For `--check-tabs`: what the browser answers, step by step.
@@ -605,26 +639,7 @@ final class PreviewController {
     /// using the title to tell apart windows that are the same size.
     @discardableResult
     private static func attach(_ browserWindows: [BrowserScripting.Window], icons: [String: Data] = [:], to state: PreviewState) -> Int {
-        var unused = browserWindows
-        func close(_ a: CGRect, _ b: CGRect) -> Bool {
-            abs(a.minX - b.minX) < 4 && abs(a.minY - b.minY) < 4 && abs(a.width - b.width) < 4 && abs(a.height - b.height) < 4
-        }
-        func activeTitle(_ window: BrowserScripting.Window) -> String {
-            window.tabs.indices.contains(window.activeIndex - 1) ? window.tabs[window.activeIndex - 1].title : ""
-        }
-        var pairs: [Int: BrowserScripting.Window] = [:]
-        for (index, window) in state.windows.enumerated() {
-            let candidates = unused.indices.filter { close(unused[$0].bounds, window.bounds) }
-            var pick = candidates.first
-            if candidates.count > 1, let title = window.windowTitle, !title.isEmpty {
-                pick = candidates.first { let active = activeTitle(unused[$0]); return !active.isEmpty && title.hasPrefix(active) } ?? pick
-            }
-            if let pick { pairs[index] = unused.remove(at: pick) }
-        }
-        // Nothing lined up (say, the browser reports positions differently): pair in order.
-        if pairs.isEmpty && unused.count == state.windows.count {
-            for index in state.windows.indices { pairs[index] = unused[index] }
-        }
+        let pairs = BrowserScripting.pair(browserWindows, with: state.windows.map { ($0.bounds, $0.windowTitle) })
         for (index, browserWindow) in pairs {
             state.windows[index].browserWindowID = browserWindow.id
             state.windows[index].tabs = browserWindow.tabs.enumerated().map { offset, tab in
@@ -637,8 +652,8 @@ final class PreviewController {
                     icon: tab.url.flatMap { icons[$0] }.flatMap(NSImage.init(data:))
                 )
             }
-            if state.windows[index].windowTitle?.isEmpty ?? true, !activeTitle(browserWindow).isEmpty {
-                state.windows[index].title = activeTitle(browserWindow)
+            if state.windows[index].windowTitle?.isEmpty ?? true, !browserWindow.activeTitle.isEmpty {
+                state.windows[index].title = browserWindow.activeTitle
             }
         }
         return pairs.count

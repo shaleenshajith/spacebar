@@ -50,6 +50,8 @@ extension NSImage {
 /// press, tooltip and right-click (context menu built at the moment it opens).
 struct MouseCatcher: NSViewRepresentable {
     var tooltip: String? = nil
+    /// What VoiceOver says for it; the tooltip if not given.
+    var label: String? = nil
     var onClick: ((NSView) -> Void)? = nil
     var onHover: ((Bool) -> Void)? = nil
     var onPress: ((Bool) -> Void)? = nil
@@ -69,6 +71,7 @@ struct MouseCatcher: NSViewRepresentable {
         view.onScroll = onScroll
         view.onHoverView = onHoverView
         view.toolTip = tooltip
+        view.spokenLabel = label ?? tooltip
     }
 }
 
@@ -79,9 +82,27 @@ final class MouseCatcherView: NSView {
     var menuProvider: (() -> NSMenu?)?
     var onScroll: ((NSEvent) -> Void)?
     var onHoverView: ((Bool, NSView) -> Void)?
+    var spokenLabel: String?
     private var trackingArea: NSTrackingArea?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    // VoiceOver: a button with a name, that clicks and opens its menu.
+    override func isAccessibilityElement() -> Bool { spokenLabel != nil && (onClick != nil || menuProvider != nil) }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityLabel() -> String? { spokenLabel }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard let onClick else { return false }
+        onClick(self)
+        return true
+    }
+
+    override func accessibilityPerformShowMenu() -> Bool {
+        guard let menu = menuProvider?() else { return false }
+        menu.popUp(positioning: nil, at: NSPoint(x: bounds.midX, y: bounds.midY), in: self)
+        return true
+    }
 
     // Let scroll events reach whatever scrolls underneath (e.g. a list).
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -255,9 +276,20 @@ func appDisplayName(for url: URL) -> String {
     return name
 }
 
+/// Where Spacebar keeps its data: ~/Library/Application Support/Spacebar, or
+/// the folder in SPACEBAR_SUPPORT_DIR (for trying things out without touching it).
+enum AppSupport {
+    static var folder: URL {
+        if let override = ProcessInfo.processInfo.environment["SPACEBAR_SUPPORT_DIR"], !override.isEmpty {
+            return URL(fileURLWithPath: override)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Spacebar")
+    }
+}
+
 /// A small log at ~/Library/Logs/Spacebar.log for troubleshooting.
 enum TaskbarLog {
-    private static let url = FileManager.default.homeDirectoryForCurrentUser
+    static let url = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Logs/Spacebar.log")
 
     static func write(_ message: String) {

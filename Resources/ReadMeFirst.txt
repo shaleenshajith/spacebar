@@ -16,21 +16,25 @@ INSTALL
 
    Or, in Terminal:  xattr -dr com.apple.quarantine /Applications/Spacebar.app
 
-Spacebar then appears along the bottom of the screen.
+Spacebar then appears along the bottom of the screen, and a welcome
+window shows the two permissions it needs.
 
 
 PERMISSIONS
 
 Spacebar asks for these the first time a feature needs them. Turn
-Spacebar on in System Settings › Privacy & Security when asked.
+Spacebar on in System Settings › Privacy & Security when asked. Settings ›
+Permissions shows which are on.
 
-- Accessibility: switching desktops, Send to, window lists, and tabs in
-  Finder and other apps.
+- Accessibility: switching desktops, Send to, window lists, tabs in
+  Finder and other apps, badges on the buttons, spotting apps that stop
+  responding, the media buttons, and pasting from Clipboard History.
 - Screen & System Audio Recording: window and tab titles. Spacebar reads
   the titles only and never records the screen. Takes effect once
   Spacebar restarts: choose Quit & Reopen when macOS asks.
 - Automation: asked once per browser when you hover over it, to list its
-  tabs, and once for Finder when you click the Home button.
+  tabs, once for Finder when you click the Home button, and once for
+  System Events when you use the dark mode switch.
 
 Everything else works without permissions.
 
@@ -40,19 +44,25 @@ GOOD TO KNOW
 - While Keep Windows Above the Taskbar is on (the default), Spacebar sets
   your Dock to the bottom, always shown, with small icons, so windows stay
   clear of the bar. Your own Dock settings are saved first and put back
-  when you choose Quit Spacebar from its menu. If Spacebar is force quit,
-  open it again and choose Quit Spacebar to get your Dock back.
-- Right-click an empty part of the bar for settings, Open at Login,
-  Restart and Quit.
+  when you quit Spacebar, even by force quitting. They stay while you log
+  out or restart, ready for next time.
+- Right-click an empty part of the bar for Spacebar Settings, where you
+  can add or remove tray widgets, plus Open at Login, Restart and Quit.
+- Clipboard History and Screen Time stay on your Mac, in
+  ~/Library/Application Support/Spacebar. Passwords copied from password
+  managers are never kept.
 - If something doesn't work, Spacebar's log at ~/Library/Logs/Spacebar.log
   may say why.
 
 
 UNINSTALL
 
-Right-click an empty part of the bar and choose Quit Spacebar, then move
-Spacebar from Applications to the Trash.
+Open Spacebar Settings (right-click an empty part of the bar), then
+General › Uninstall. Spacebar puts your Dock back, removes its settings
+and data, and moves itself to the Trash.
+
+Dragging Spacebar to the Trash while it runs also puts your Dock back.
 
 
-The icons are from Lucide (lucide.dev). Their licence is inside the app,
+The icons are from Lucide (lucide.dev). Their license is inside the app,
 in Contents/Resources/Lucide-LICENSE.txt.

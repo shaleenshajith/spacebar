@@ -18,6 +18,8 @@ A Windows-style taskbar for macOS 14 and later. It's a native AppKit + SwiftUI a
   - **New Tab** at the bottom opens a tab in that desktop's window. Apps without tabs get **New Window** if their File menu has it.
 - **Home button** next to Start: opens your Downloads folder in a new Finder window on the desktop you're on. Right-click it, or the bar, to choose another folder. The first time, macOS asks whether Spacebar may control Finder.
 - **Pinned apps** that aren't running sit, icon only, just right of the Home button.
+- **Badges.** The Dock hides under the taskbar, so Spacebar shows its badges (unread mail, new messages) on the app buttons instead. When a badge appears or its number goes up in an app you're not using, that app's button glows orange until you switch to it. Needs Accessibility.
+- **Apps that stop responding** turn grey, say **Not Responding**, and get a red ✕ at the right end of their button. Click the ✕ to force quit the app (Spacebar asks first, because anything unsaved is lost). An app counts as stuck once it has gone five seconds without answering. Right-click any app and hold ⌥ for **Force Quit** too. Needs Accessibility.
 - **Windows stop above the taskbar.** Maximize, zoom and tiling all leave the taskbar's strip free (see below).
 - **Start menu**: click the Start button, or press **Home** or **⌃⎋ (Control-Escape)**.
   - It's a single column: search (with the cursor already in it), Pinned, then all apps A–Z.
@@ -40,10 +42,27 @@ A Windows-style taskbar for macOS 14 and later. It's a native AppKit + SwiftUI a
   - Click the circle to tick a task off. Finished tasks move to **Completed**, which you can fold away or clear.
   - Double-click a task to edit it. Drag tasks to reorder them, or right-click for Move to Top, Move Up and Move Down.
   - Tasks are kept between launches.
-- **Pinning:** the calendar, calculator, stopwatch and to-do list each have a pin in their top-right corner. A pinned one stays open on top of your windows. Clicking elsewhere, switching apps or pressing ⎋ doesn't close it; only its own tray button does. It stays pinned the next time you open it, until you click the pin again. Other flyouts open to the left of a pinned one.
+- **Timer & Pomodoro**: the hourglass in the tray. Its badge shows the minutes left.
+  - **Timer:** pick a length, or type one (`10` is ten minutes, `7:30` is minutes and seconds, `1h 15m` works too), then **Start**. Pause, add a minute, or cancel.
+  - **Pomodoro:** focus rounds and breaks (25, 5 and 15 minutes to start with, a long break every four rounds). Change the lengths under the ring, and choose whether the next part starts by itself.
+  - When time's up, Spacebar chimes and opens the flyout. Both keep time while the Mac sleeps or Spacebar restarts.
+- **Clipboard History**: the clipboard in the tray. What you copy (text, links, images, files) is kept, up to 60 items plus anything you pin.
+  - Click an item, press ↩ for the first match, or ⌘1 to ⌘9, and Spacebar copies it and pastes it into the app you were in. Turn off **Paste after choosing** to only copy.
+  - Search with the field at the top. Right-click an item to pin, copy, show in Finder or remove it.
+  - Copied hex colours (#1E6FD9) show a swatch.
+  - Passwords and other text that password managers mark as private are never kept. The history is saved in `~/Library/Application Support/Spacebar/Clipboard`.
+- **Screen Time**: the bar chart in the tray. How long each app was in front today, with the last seven days as bars; click a day to see its apps. Time stops counting when the screen is locked or asleep, or after five minutes without touching the keyboard or mouse (unless something like a video is keeping the screen on). It counts only while Spacebar runs.
+- **About This Mac**: the laptop in the tray. Model, chip, memory, storage, graphics, displays, battery, serial number, uptime, IP address and host name. Click a line to copy it, or the copy button for everything.
+- **Snake**: the game controller in the tray. Arrow keys or WASD steer, Space pauses, ↩ starts again. Your best score is kept.
+- **Media Controls**: the music note in the tray. Shows what's playing (title, artist, artwork, progress) and has previous, play/pause and next buttons. The buttons press the keyboard's media keys for you, so they work with music apps, browsers and video players alike. Needs Accessibility.
+- **Keep Awake**: the cup in the tray, coloured while it's on. Keeps the Mac awake for 15 minutes to 4 hours, or until you turn it off, with or without keeping the screen on. Quitting Spacebar lets the Mac sleep again.
+- **Dark Mode Switch**: the moon (or sun) in the tray switches macOS between light and dark mode in one click. The first time, macOS asks whether Spacebar may control System Events.
+- **Pinning:** every flyout has a pin in its top-right corner. A pinned one stays open on top of your windows. Clicking elsewhere, switching apps or pressing ⎋ doesn't close it; only its own tray button does. It stays pinned the next time you open it, until you click the pin again. Other flyouts open to the left of a pinned one.
 - **Tray**:
   - **Volume:** click for a slider and mute, or scroll over the icon to change it.
   - **Time and date:** on one line; click for a calendar. Page through months with ‹ ›, the arrow keys or scrolling.
+    - **World Clock** under the calendar shows the time in other cities as text. **+** adds a city (type its name), and hovering over one shows a ✕ to remove it. Right-click to move cities up or down.
+    - **Time calculator:** the clock button at the top swaps the calendar for it. Type things like `9:00 am to 5:30 pm` (8:30, or 8.5 hours), `1:45 + 2:30`, `now + 90 min`, `9am + 7.5h` or `1:15 × 4`. A time of day has am/pm or sits beside "to"; anything else with a colon is a length of time.
   - **Show desktop:** the thin strip at the far right.
 - **Clicking anywhere on the taskbar** closes an open Start menu or flyout, unless it's pinned. Clicking the button that opened it just closes it.
 - **Right-click an app** to see its windows, pin or unpin it, move it left or right, show it in Finder, send it to another desktop, or hide or quit it. Window buttons also have **Close Window**.
@@ -54,7 +73,16 @@ A Windows-style taskbar for macOS 14 and later. It's a native AppKit + SwiftUI a
 
   It never grabs a tab or a button: it checks with Accessibility what's under the pointer first, and leaves the window alone if there's no safe spot. Needs Accessibility.
 - **Right-click the Start button** for quick links like Activity Monitor and Terminal, plus the power menu.
-- **Right-click an empty part of the bar** for settings: app names, centered icons, keeping windows above the taskbar, the Home key, opening at login, permissions, restarting and quitting.
+- **Right-click an empty part of the bar** for quick settings (app names, centered icons, keeping windows above the taskbar, the Home key, opening at login), **Spacebar Settings…**, **Add or Remove Widgets…**, **About Spacebar**, restarting and quitting.
+- **Settings** has four tabs:
+  - **General:** the same settings as the right-click menu, plus the Home folder and **Uninstall…**.
+  - **Widgets:** switch each tray widget on or off, and clear the clipboard history or screen time.
+  - **Permissions:** whether Accessibility and Screen Recording are on, with a button for each.
+  - **About:** the version, the welcome window, and the log.
+
+  Opening Spacebar again while it runs (from Finder or Spotlight) also opens Settings.
+- **The first time** Spacebar opens without its permissions, a welcome window lists them, with a tick as each one is turned on.
+- **VoiceOver** reads the taskbar's buttons by name, with their badges and state, and can click them or open their menus.
 
 ## Build and run
 
@@ -66,6 +94,7 @@ Only the Command Line Tools are needed (`xcode-select --install`), not Xcode.
 ./build.sh run        # builds, then restarts it from build/ in the background
 ./build.sh install    # builds, copies it to /Applications, then restarts it from there
 ./build.sh dist       # builds for Apple silicon and Intel, then packs it for sharing in dist/
+./build.sh test       # builds and runs the tests in Tests/
 ```
 
 `install` won't replace a different app that happens to be called Spacebar.app.
@@ -94,7 +123,7 @@ macOS doesn't let apps reserve screen space. It does keep windows out of the Doc
 2. It covers the Dock with the taskbar, which is also 36 pt tall.
 3. It saves your own Dock settings first. They're put back when you turn the setting off, or when you choose **Quit Spacebar** from its menu.
 
-If you quit Spacebar any other way, for example by force quitting or logging out, the Dock stays at the bottom. Open Spacebar and choose **Quit Spacebar** to put it back.
+Logging out, restarting and shutting down leave the Dock tucked away, ready for next time. Quitting Spacebar any other way puts it back. That includes **Quit** from Activity Monitor, `osascript -e 'quit app "Spacebar"'`, and force quits and crashes. For those last two, Spacebar starts a small watcher process when it launches. If Spacebar ends without leaving a note that it quit properly, the watcher runs `Spacebar --restore-dock`, which puts the Dock back unless Spacebar is running again. `build.sh run` and `install` leave that note before they stop the old copy, so rebuilding doesn't make the Dock jump. Moving Spacebar to the Trash while it runs also puts the Dock back, turns off Open at Login and quits.
 
 Only the display with the Dock gets this reserved space.
 
@@ -108,6 +137,9 @@ Only the display with the Dock gets this reserved space.
 | Home opening a new Finder window | Automation (Finder) | The first time you click Home |
 | Tab and window titles on the buttons | Screen Recording | You choose **Show Tab & Window Titles…** |
 | Log Out, Restart and Shut Down dialogs | Automation (loginwindow) | The first time you use one |
+| Badges on app buttons, Not Responding and its ✕ | Accessibility | Settings › Permissions |
+| Media buttons, and pasting from Clipboard History | Accessibility (to press keys) | The first time you use one |
+| Dark Mode Switch | Automation (System Events) | The first time you click it |
 
 Grouping by desktop, volume, the calculator and everything else work without permissions.
 
@@ -146,6 +178,34 @@ If an app's tabs don't show when you hover over it, restart Spacebar with `open 
 
 Spaces (desktops) have no public API on macOS. [Spaces.swift](Sources/Taskbar/Spaces.swift) uses the same window-server calls as yabai, AltTab and Hammerspoon to read which desktop each window is on and to focus windows. It loads them at run time, and if a future macOS removes them, the taskbar falls back to one ungrouped list. Locking the screen uses `SACLockScreenImmediate`, the function behind ⌃⌘Q.
 
+A few widgets lean on things macOS doesn't document:
+
+- **Badges** come from the Dock's `AXStatusLabel` attribute, read through Accessibility.
+- **What's playing:** since macOS 15.4, apps can't ask the MediaRemote framework themselves. macOS's own script runner (`osascript`) still may, so [Media.swift](Sources/Taskbar/Media.swift) runs a short JavaScript there that reads `MRNowPlayingRequest`. If a later macOS closes that too, the flyout says so, and the buttons keep working.
+- **Not responding:** there's no public "is this app stuck" call, so Spacebar asks each app a trivial Accessibility question with a half-second timeout (see [NotResponding.swift](Sources/Taskbar/NotResponding.swift)).
+
+## Your data
+
+Spacebar keeps its settings, pinned apps, to-dos, stopwatches, timers and Snake score in its preferences (`local.Taskbar`). Clipboard history and screen time are in `~/Library/Application Support/Spacebar`. Nothing leaves your Mac. To try things without touching that folder, start Spacebar with the environment variable `SPACEBAR_SUPPORT_DIR` set to another folder.
+
+## Uninstalling
+
+Choose **Uninstall…** in Settings › General. Spacebar puts your Dock back, turns off Open at Login, resets its permissions, deletes its preferences, clipboard history, screen time and log, then moves itself to the Trash and quits. Dragging it to the Trash while it runs also gives the Dock back.
+
+## Tests
+
+`./build.sh test` builds Spacebar's code together with `Tests/SpacebarTests.swift` (with `-D TESTING`, which leaves out the app's entry point) and runs them. No Xcode is needed. They cover:
+
+- reading browser tab lists and pairing browser windows with the window server's
+- picking favicons from a sample Chromium icon database
+- reading every Lucide icon
+- the time calculator and typed timer lengths
+- countdown runs
+- Snake's rules
+- which clipboard contents are kept, and hex colours
+- splitting screen time at midnight
+- what counts as a new badge
+
 ## Scripting
 
 To open the Start menu from another tool, for example a hotkey app or Shortcuts:
@@ -158,11 +218,15 @@ osascript -l JavaScript -e 'ObjC.import("Foundation"); $.NSDistributedNotificati
 
 | File | What it does |
 |---|---|
-| `App.swift` | Entry point, the Home and ⌃⎋ hot keys, display changes |
+| `App.swift` | Entry point, the Home and ⌃⎋ hot keys, display changes, quitting |
 | `TaskbarModel.swift` | Pinned and running apps, desktop groups, click behavior, menus, settings |
 | `TaskbarView.swift` | The taskbar window, buttons, desktop groups and tray |
 | `Spaces.swift` | Reads desktops and focuses windows across them |
-| `DockReserve.swift` | Keeps windows above the taskbar, and saves and restores your Dock settings |
+| `DockReserve.swift` | Keeps windows above the taskbar, saves and restores your Dock settings, and puts them back after a force quit or crash |
+| `DockBadges.swift` | Dock badges on the app buttons, and the attention glow |
+| `NotResponding.swift` | Spots stuck apps, and the ✕ that force quits them |
+| `Settings.swift` | The Settings, Welcome and About windows, and uninstalling |
+| `Widgets.swift` | The list of tray widgets and which are shown, plus pieces the flyouts share |
 | `StartMenu.swift` | App catalog, search, and the Start menu |
 | `Flyout.swift` | The shared popup window, the calendar and the volume flyout |
 | `Preview.swift` | The hover list of windows and tabs, and browser tabs through AppleScript |
@@ -172,6 +236,15 @@ osascript -l JavaScript -e 'ObjC.import("Foundation"); $.NSDistributedNotificati
 | `Calculator.swift` | The calculator: expression parser, history and keypad |
 | `Stopwatch.swift` | Stopwatches and their history |
 | `Todo.swift` | The to-do list |
+| `Countdown.swift` | Timer & Pomodoro |
+| `Clipboard.swift` | Clipboard History |
+| `ScreenTime.swift` | Screen Time: counting and the weekly chart |
+| `DeviceInfo.swift` | About This Mac |
+| `Snake.swift` | Snake: the rules and the board |
+| `Media.swift` | What's playing, and the media keys |
+| `KeepAwake.swift` | Keep Awake, and the Dark Mode Switch |
+| `WorldClock.swift` | The world clock under the calendar |
+| `TimeCalculator.swift` | The time calculator: reading times and lengths, and its view |
 | `Volume.swift` | System volume and mute through CoreAudio |
 | `Lucide.swift` | The widgets' icons from Lucide, and the small SVG reader that draws them |
 | `WindowManager.swift` | Window lists and raising windows through the Accessibility API |
@@ -182,8 +255,12 @@ All of these live in `Sources/Taskbar/`.
 
 ### Icons
 
-The Start and Home buttons, the tray widgets and their flyouts, and the hover list use icons from [Lucide](https://lucide.dev) (lucide-static 1.88.0). Each icon's SVG shapes are copied into `Lucide.swift` and drawn as strokes in the text color, so they follow light and dark mode the way SF Symbols do. To add one, copy the shapes from its SVG on lucide.dev into a new case. Lucide is under the ISC licence, and the icons it took from Feather under MIT. `Resources/Lucide-LICENSE.txt` has both, and `build.sh` copies it into the app.
+The Start and Home buttons, the tray widgets and their flyouts, Settings, and the hover list use icons from [Lucide](https://lucide.dev) (lucide-static 1.88.0). Each icon's SVG shapes are copied into `Lucide.swift` and drawn as strokes in the text color, so they follow light and dark mode the way SF Symbols do. To add one, copy the shapes from its SVG on lucide.dev into a new case. Lucide is under the ISC license, and the icons it took from Feather under MIT. `Resources/Lucide-LICENSE.txt` has both, and `build.sh` copies it into the app.
 
 ### Why there's no Package.swift
 
 `build.sh` calls `swiftc` directly. Some Command Line Tools installs ship a SwiftPM manifest library that doesn't match the compiler, plus a stale `usr/include/swift/module.modulemap`, and then every build fails with "redefinition of module 'SwiftBridging'". The script hides that stale file from the compiler with a VFS overlay, so it doesn't need `sudo` and doesn't change system files.
+
+## License
+
+Spacebar is under the MIT license: see [LICENSE](LICENSE). The Lucide icons keep their own ISC and MIT licenses, in `Resources/Lucide-LICENSE.txt`.

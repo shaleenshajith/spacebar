@@ -628,7 +628,15 @@ final class TaskbarModel: ObservableObject {
             } else {
                 menu.addAction("Hide \(item.appName)", symbol: "eye.slash") { _ = app.hide() }
             }
-            menu.addAction("Quit \(item.appName)", symbol: "xmark") { _ = app.terminate() }
+            if AppResponsiveness.shared.isNotResponding(app) {
+                menu.addAction("Force Quit \(item.appName)…", symbol: "xmark.octagon") { AppResponsiveness.shared.forceQuit(app) }
+            } else {
+                menu.addAction("Quit \(item.appName)", symbol: "xmark") { _ = app.terminate() }
+                // Hold Option for Force Quit, as in the Dock.
+                let force = menu.addAction("Force Quit \(item.appName)…", symbol: "xmark.octagon") { AppResponsiveness.shared.forceQuit(app) }
+                force.isAlternate = true
+                force.keyEquivalentModifierMask = .option
+            }
         }
         return menu
     }
@@ -680,6 +688,10 @@ final class TaskbarModel: ObservableObject {
         if !Spaces.canReadTitles {
             menu.addAction("Show Tab & Window Titles…") { self.requestTitleAccess() }
         }
+        menu.addItem(.separator())
+        menu.addAction("Spacebar Settings…", symbol: "gearshape") { SpacebarWindows.shared.showSettings() }
+        menu.addAction("Add or Remove Widgets…", symbol: "square.grid.2x2") { SpacebarWindows.shared.showSettings(.widgets) }
+        menu.addAction("About Spacebar", symbol: "info.circle") { SpacebarWindows.shared.showAbout() }
         menu.addItem(.separator())
         menu.addAction("Restart Spacebar") { self.restartTaskbar() }
         menu.addAction("Quit Spacebar") {

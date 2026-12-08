@@ -4,6 +4,7 @@
 #   ./build.sh run      build, then (re)start it from build/
 #   ./build.sh install  build, copy it to /Applications, then (re)start it from there
 #   ./build.sh dist     build for Apple silicon and Intel, then pack it for sharing in dist/
+#   ./build.sh test     build and run the tests in Tests/
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -35,6 +36,14 @@ EOF
 fi
 
 mkdir -p build
+
+if [[ "${1:-}" == test ]]; then
+  # All of Spacebar's code plus the tests; TESTING leaves out the app's entry point.
+  echo "▸ Compiling the tests"
+  swiftc "${FLAGS[@]}" "${HOST_TARGET[@]}" -D TESTING -parse-as-library Sources/Taskbar/*.swift Tests/*.swift -o build/SpacebarTests
+  echo "▸ Running the tests"
+  exec build/SpacebarTests
+fi
 
 if [[ "${1:-}" == dist ]]; then
   # One binary for both kinds of Mac.
@@ -96,8 +105,15 @@ INSTALLED=/Applications/Spacebar.app
 OLD_NAMES=(Taskbar Probar)
 
 # Quits this project's copies only (under any of its names), not other apps.
+# Each gets a "clean exit" note first, so its Dock watcher (see CleanExit in
+# DockReserve.swift) leaves the Dock tucked away for the copy that starts next.
 stop_spacebar() {
-  local stopped=1 name
+  local stopped=1 name pid
+  local notes="$HOME/Library/Application Support/Spacebar/Running"
+  mkdir -p "$notes"
+  for pid in $(pgrep -f "/(Spacebar|Taskbar|Probar)\.app/Contents/MacOS/(Spacebar|Taskbar|Probar)$" || true); do
+    touch "$notes/clean-exit-$pid"
+  done
   for name in Spacebar "${OLD_NAMES[@]}"; do
     pkill -f "^$PWD/build/$name.app/Contents/MacOS/$name" 2>/dev/null && stopped=0
     pkill -f "^/Applications/$name.app/Contents/MacOS/$name" 2>/dev/null && stopped=0

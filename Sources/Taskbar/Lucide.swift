@@ -33,6 +33,25 @@ enum Lucide: String, CaseIterable {
     case volume2 = "volume-2"
     case volumeX = "volume-x"
     case x
+    case chartNoAxesColumn = "chart-no-axes-column"
+    case clipboardList = "clipboard-list"
+    case clock
+    case coffee
+    case copy
+    case gamepad2 = "gamepad-2"
+    case hourglass
+    case info
+    case laptop
+    case minus
+    case moon
+    case music
+    case rotateCcw = "rotate-ccw"
+    case search
+    case settings
+    case skipBack = "skip-back"
+    case skipForward = "skip-forward"
+    case sun
+    case sunMoon = "sun-moon"
 
     private static let speaker = """
         <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
@@ -139,6 +158,100 @@ enum Lucide: String, CaseIterable {
         case .x: return """
             <path d="M18 6 6 18" />
             <path d="m6 6 12 12" />
+            """
+        case .chartNoAxesColumn: return """
+            <path d="M5 21v-6" />
+            <path d="M12 21V3" />
+            <path d="M19 21V9" />
+            """
+        case .clipboardList: return """
+            <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
+            <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+            <path d="M12 11h4" />
+            <path d="M12 16h4" />
+            <path d="M8 11h.01" />
+            <path d="M8 16h.01" />
+            """
+        case .clock: return """
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 6v6l4 2" />
+            """
+        case .coffee: return """
+            <path d="M10 2v2" />
+            <path d="M14 2v2" />
+            <path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1" />
+            <path d="M6 2v2" />
+            """
+        case .copy: return """
+            <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+            <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+            """
+        case .gamepad2: return """
+            <line x1="6" x2="10" y1="11" y2="11" />
+            <line x1="8" x2="8" y1="9" y2="13" />
+            <line x1="15" x2="15.01" y1="12" y2="12" />
+            <line x1="18" x2="18.01" y1="10" y2="10" />
+            <path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59l-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258q-.01-.075-.017-.151A4 4 0 0 0 17.32 5" />
+            """
+        case .hourglass: return """
+            <path d="M5 22h14" />
+            <path d="M5 2h14" />
+            <path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22" />
+            <path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2" />
+            """
+        case .info: return """
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 16v-4" />
+            <path d="M12 8h.01" />
+            """
+        case .laptop: return """
+            <path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z" />
+            <path d="M20.054 15.987H3.946" />
+            """
+        case .minus: return #"<path d="M5 12h14" />"#
+        case .moon: return #"<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" />"#
+        case .music: return """
+            <path d="M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19" />
+            <circle cx="18" cy="16" r="3" />
+            <circle cx="6" cy="19" r="3" />
+            """
+        case .rotateCcw: return """
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            """
+        case .search: return """
+            <path d="m21 21-4.34-4.34" />
+            <circle cx="11" cy="11" r="8" />
+            """
+        case .settings: return """
+            <path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" />
+            <circle cx="12" cy="12" r="3" />
+            """
+        case .skipBack: return """
+            <path d="M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z" />
+            <path d="M3 20V4" />
+            """
+        case .skipForward: return """
+            <path d="M21 4v16" />
+            <path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z" />
+            """
+        case .sun: return """
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2" />
+            <path d="M12 20v2" />
+            <path d="m4.93 4.93 1.41 1.41" />
+            <path d="m17.66 17.66 1.41 1.41" />
+            <path d="M2 12h2" />
+            <path d="M20 12h2" />
+            <path d="m6.34 17.66-1.41 1.41" />
+            <path d="m19.07 4.93-1.41 1.41" />
+            """
+        case .sunMoon: return """
+            <path d="M12 2v2" />
+            <path d="M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715" />
+            <path d="M16 12a4 4 0 0 0-4-4" />
+            <path d="m19 5-1.256 1.256" />
+            <path d="M20 12h2" />
             """
         }
     }
@@ -488,4 +601,9 @@ private struct PathScanner {
         defer { index += 1 }
         return bytes[index] == UInt8(ascii: "1")
     }
+}
+
+extension Lucide {
+    /// Every shape of the icon on its 24-unit grid, as one path (used by the tests).
+    var outline: CGPath { SVGShapes.of(self).all }
 }

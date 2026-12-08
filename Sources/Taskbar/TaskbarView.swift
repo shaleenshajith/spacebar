@@ -6,7 +6,9 @@ enum TaskbarMetrics {
     static let defaultHeight: CGFloat = 36
     static let buttonHeight: CGFloat = 28
     static let iconSize: CGFloat = 20
-    static let trayWidth: CGFloat = 290
+
+    /// The clock, Show Desktop and some room, plus 32 points per widget.
+    static func trayWidth(widgets: Int) -> CGFloat { 162 + CGFloat(widgets) * 32 }
 
     /// Matches the strip macOS keeps free for the Dock, when that's in use
     /// (see DockReserve), so windows stop exactly at the taskbar's edge.
@@ -117,6 +119,7 @@ final class TaskbarController {
 
 struct TaskbarView: View {
     @ObservedObject var model: TaskbarModel
+    @ObservedObject var widgets = TrayWidgets.shared
     /// This display's UUID, so each display shows its own desktops.
     let displayUUID: String?
     let openStart: (NSView) -> Void
@@ -129,13 +132,14 @@ struct TaskbarView: View {
     }
 
     var body: some View {
+        let trayWidth = TaskbarMetrics.trayWidth(widgets: widgets.shown.count)
         ZStack(alignment: .top) {
             Color(nsColor: .taskbarBackground)
             MouseCatcher(menu: { model.taskbarMenu() })
 
             HStack(spacing: 0) {
                 if model.centered {
-                    Color.clear.frame(width: TaskbarMetrics.trayWidth)
+                    Color.clear.frame(width: trayWidth)
                     Spacer(minLength: 0)
                     apps.layoutPriority(1)
                     Spacer(minLength: 0)
@@ -143,8 +147,8 @@ struct TaskbarView: View {
                     apps.layoutPriority(1)
                     Spacer(minLength: 0)
                 }
-                TrayView(model: model)
-                    .frame(width: TaskbarMetrics.trayWidth)
+                TrayView(model: model, widgets: widgets)
+                    .frame(width: trayWidth)
             }
             .frame(maxHeight: .infinity)
 
@@ -333,13 +337,23 @@ struct TrayFlyoutButton<Icon: View>: View {
     }
 }
 
-/// A number in a small capsule on a tray icon's corner.
+/// A number (or a dot) in a small capsule on an icon's corner.
 struct CountBadge: View {
-    let count: Int
+    let text: String
     var color: Color = .accentColor
 
+    init(count: Int, color: Color = .accentColor) {
+        text = count > 99 ? "99+" : "\(count)"
+        self.color = color
+    }
+
+    init(text: String, color: Color = .accentColor) {
+        self.text = text.count > 4 ? String(text.prefix(3)) + "…" : text
+        self.color = color
+    }
+
     var body: some View {
-        Text(count > 99 ? "99+" : "\(count)")
+        Text(text)
             .font(.system(size: 8.5, weight: .bold))
             .monospacedDigit()
             .foregroundStyle(.white)
@@ -421,6 +435,8 @@ struct TaskButton: View {
     let showLabel: Bool
     let model: TaskbarModel
     var style: Style = .card
+    @ObservedObject private var badges = DockBadges.shared
+    @ObservedObject private var responsiveness = AppResponsiveness.shared
     @State private var hover = false
     @State private var pressed = false
 
@@ -439,25 +455,58 @@ struct TaskButton: View {
         return hover ? 0.06 : 0
     }
 
+    /// For VoiceOver: the tooltip, with the badge and state.
+    private func spokenLabel(badge: String?, stuck: Bool) -> String {
+        var text = tooltip
+        if stuck { text += ", not responding" }
+        if let badge { text += Int(badge) != nil ? ", \(badge) new" : ", new" }
+        if item.isActive { text += ", in front" }
+        return text
+    }
+
     var body: some View {
+        let badge = badges.label(for: item)
+        let glows = badges.needsAttention(item)
+        // A stuck app: a grey icon, "Not Responding", and a ✕ to force quit it.
+        let stuck = responsiveness.isNotResponding(item.app)
         HStack(spacing: 7) {
             Image(nsImage: item.icon)
                 .resizable()
                 .interpolation(.high)
                 .aspectRatio(contentMode: .fit)
                 .frame(width: TaskbarMetrics.iconSize, height: TaskbarMetrics.iconSize)
+                .saturation(stuck ? 0 : 1)
+                .opacity(stuck ? 0.6 : 1)
+                .overlay(alignment: .topTrailing) {
+                    if let badge, !stuck {
+                        CountBadge(text: badge, color: Color(nsColor: .systemRed))
+                            .offset(x: 7, y: -5)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    // No room for a label: the ✕ sits on the icon's corner.
+                    if stuck, !showLabel, let app = item.app {
+                        ForceQuitMark(app: app)
+                            .offset(x: 6, y: 5)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                .animation(.spring(response: 0.3, dampingFraction: 0.7), value: badge)
             if showLabel {
-                Text(item.name)
+                Text(stuck ? "Not Responding" : item.name)
                     .font(.system(size: 12))
+                    .foregroundStyle(stuck ? Color.secondary : Color.primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 0)
+                if stuck { Color.clear.frame(width: 15) }   // room for the ✕
             }
         }
         .opacity(item.isHidden ? 0.55 : 1)
         .scaleEffect(pressed ? 0.94 : 1)
         .padding(.horizontal, showLabel ? inset : 0)
-        .frame(minWidth: showLabel ? 40 : (style == .flat ? 34 : 26), maxWidth: showLabel ? 150 : (style == .flat ? 34 : 30))
+        .frame(minWidth: showLabel ? 40 : (style == .flat ? 34 : 26), maxWidth: showLabel ? (stuck ? 175 : 150) : (style == .flat ? 34 : 30))
         .frame(height: TaskbarMetrics.buttonHeight)
         .background {
             // Only the colour changes when an app becomes active, never the size.
@@ -467,12 +516,22 @@ struct TaskButton: View {
                 RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.primary.opacity(fill))
             }
         }
+        .background {
+            if glows {
+                if style == .flat {
+                    AttentionGlow(shape: Rectangle())
+                } else {
+                    AttentionGlow(shape: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                }
+            }
+        }
         .animation(.easeOut(duration: 0.12), value: pressed)
         .animation(.easeOut(duration: 0.18), value: item.isActive)
         .overlay(
             MouseCatcher(
                 // Running apps show their windows and tabs on hover instead.
                 tooltip: item.app == nil ? tooltip : nil,
+                label: spokenLabel(badge: badge, stuck: stuck),
                 onClick: { _ in
                     PreviewController.shared.hide()
                     model.click(item)
@@ -486,6 +545,14 @@ struct TaskButton: View {
                 onHoverView: { inside, view in PreviewController.shared.hover(item, over: view, inside: inside) }
             )
         )
+        .overlay(alignment: .trailing) {
+            if stuck, showLabel, let app = item.app {
+                ForceQuitMark(app: app)
+                    .padding(.trailing, inset - 1)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: stuck)
     }
 }
 
@@ -493,18 +560,105 @@ struct TaskButton: View {
 
 struct TrayView: View {
     @ObservedObject var model: TaskbarModel
+    @ObservedObject var widgets: TrayWidgets
 
     var body: some View {
         HStack(spacing: 2) {
             Spacer(minLength: 0)
-            TodoButton(menu: { model.taskbarMenu() })
-            StopwatchButton(menu: { model.taskbarMenu() })
-            CalculatorButton(menu: { model.taskbarMenu() })
-            VolumeButton(menu: { model.taskbarMenu() })
+            ForEach(widgets.shown) { widget in
+                TrayWidgetButton(widget: widget, menu: { model.taskbarMenu() })
+            }
             ClockButton(menu: { model.taskbarMenu() })
             ShowDesktopButton(model: model)
         }
         .frame(maxHeight: .infinity)
+    }
+}
+
+/// One widget's button in the tray.
+struct TrayWidgetButton: View {
+    let widget: TrayWidget
+    let menu: () -> NSMenu
+
+    var body: some View {
+        switch widget {
+        case .todo: TodoButton(menu: menu)
+        case .stopwatch: StopwatchButton(menu: menu)
+        case .calculator: CalculatorButton(menu: menu)
+        case .volume: VolumeButton(menu: menu)
+        case .timer: CountdownButton(menu: menu)
+        case .keepAwake: KeepAwakeButton(menu: menu)
+        case .appearance: AppearanceButton(menu: menu)
+        case .clipboard, .screenTime, .device, .snake, .media:
+            if let kind = FlyoutController.Kind(rawValue: widget.rawValue) {
+                TrayFlyoutButton(kind: kind, tooltip: widget.name, menu: menu) {
+                    LucideIcon(widget.icon, size: 17)
+                }
+            }
+        }
+    }
+}
+
+struct CountdownButton: View {
+    @ObservedObject var countdown = CountdownModel.shared
+    let menu: () -> NSMenu
+
+    var body: some View {
+        // Ticks while something is counting down, for the minutes on the badge.
+        TimelineView(.periodic(from: .now, by: countdown.nextEnd == nil ? 3600 : 1)) { _ in
+            let next = countdown.nextEnd
+            TrayFlyoutButton(kind: .timer, tooltip: tooltip(next), menu: menu) {
+                LucideIcon(.hourglass, size: 17)
+                    .overlay(alignment: .topTrailing) {
+                        if let next {
+                            CountBadge(count: Int((next.left / 60).rounded(.up)), color: next.color)
+                                .offset(x: 8, y: -6)
+                        }
+                    }
+            }
+        }
+    }
+
+    private func tooltip(_ next: (left: TimeInterval, color: Color)?) -> String {
+        guard let next else { return "Timer & Pomodoro" }
+        return "\(CountdownModel.format(next.left)) left"
+    }
+}
+
+struct KeepAwakeButton: View {
+    @ObservedObject var keepAwake = KeepAwakeModel.shared
+    let menu: () -> NSMenu
+
+    var body: some View {
+        TrayFlyoutButton(kind: .keepAwake, tooltip: keepAwake.isOn ? "Keep Awake: on. \(keepAwake.statusText)" : "Keep Awake: off", menu: menu) {
+            LucideIcon(.coffee, size: 17, filled: false)
+                .foregroundStyle(keepAwake.isOn ? Color.accentColor : Color.primary)
+        }
+    }
+}
+
+/// Switches light and dark mode. The icon shows the mode a click switches to.
+struct AppearanceButton: View {
+    let menu: () -> NSMenu
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var hover = false
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        LucideIcon(dark ? .sun : .moon, size: 17)
+            .frame(width: 30, height: TaskbarMetrics.buttonHeight)
+            .background(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Color.primary.opacity(hover ? 0.08 : 0))
+            )
+            .overlay(
+                MouseCatcher(
+                    tooltip: dark ? "Switch to light mode" : "Switch to dark mode",
+                    onClick: { _ in AppearanceSwitch.toggle() },
+                    onHover: { hover = $0 },
+                    menu: menu
+                )
+            )
     }
 }
 

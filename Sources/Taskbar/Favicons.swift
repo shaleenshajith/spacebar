@@ -73,7 +73,7 @@ enum Favicons {
 
 /// One profile's icon database, opened read-only. "immutable" skips SQLite's
 /// locks, which the browser holds while it runs; at worst a read comes back stale.
-private final class IconDatabase {
+final class IconDatabase {
     private var db: OpaquePointer?
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 

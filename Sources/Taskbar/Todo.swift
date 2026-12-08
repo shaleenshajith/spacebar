@@ -263,6 +263,7 @@ private struct TodoRow: View {
             }
             .buttonStyle(.plain)
             .help(showsDone ? "Mark as not done" : "Mark as done")
+            .accessibilityLabel(showsDone ? "Mark as not done" : "Mark as done")
 
             if isEditing {
                 TextField("Task", text: $editText)
@@ -298,6 +299,7 @@ private struct TodoRow: View {
                 }
                 .buttonStyle(.plain)
                 .help("Delete")
+                .accessibilityLabel("Delete")
             }
         }
         .padding(.horizontal, 8)

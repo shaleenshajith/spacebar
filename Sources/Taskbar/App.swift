@@ -2,10 +2,17 @@ import AppKit
 import Carbon.HIToolbox
 import ServiceManagement
 
+#if !TESTING
 @main
+#endif
 @MainActor
 enum TaskbarApp {
     static func main() {
+        // Run by the Dock watcher after Spacebar ended without quitting (see CleanExit).
+        if CommandLine.arguments.contains("--restore-dock") {
+            DockReserve.restoreAfterUnexpectedExit()
+            return
+        }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
@@ -23,9 +30,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = TaskbarModel.shared
         _ = VolumeModel.shared
-        // Reserve the bottom strip so windows stop at the taskbar (see DockReserve).
+        // Reserve the bottom strip so windows stop at the taskbar (see DockReserve),
+        // and watch for Spacebar ending without giving it back.
         DockReserve.applyAtLaunch()
+        CleanExit.startWatcher()
+        TrashWatcher.start()
         taskbars.rebuild()
+        TrayWidgets.shared.startServices()
+        DockBadges.shared.start()
+        AppResponsiveness.shared.start()
 
         NotificationCenter.default.addObserver(
             self,
@@ -70,6 +83,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             name: Notification.Name("local.Taskbar.toggleStartMenu"),
             object: nil
         )
+
+        SpacebarWindows.shared.showWelcomeIfNeeded()
+    }
+
+    /// Quitting gives the Dock back, except when macOS quits Spacebar to log
+    /// out, restart or shut down: then it stays tucked away for next time.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if let event = NSAppleEventManager.shared().currentAppleEvent,
+           event.eventClass == AEEventClass(kCoreEventClass), event.eventID == AEEventID(kAEQuitApplication) {
+            let reason = event.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))?.enumCodeValue ?? 0
+            if reason == 0 { DockReserve.restoreIfReserved() }
+            TaskbarLog.write(reason == 0 ? "Asked to quit" : "Quitting for the system (\(reason))")
+        }
+        return .terminateNow
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        ScreenTimeModel.shared.flush()
+        KeepAwakeModel.shared.turnOff()
+        CleanExit.mark()
+    }
+
+    /// Opening Spacebar again while it runs (from Finder or Spotlight) opens Settings.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        SpacebarWindows.shared.showSettings()
+        return false
     }
 
     @objc private func toggleStartMenu() {
