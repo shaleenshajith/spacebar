@@ -65,6 +65,7 @@ Only the Command Line Tools are needed (`xcode-select --install`), not Xcode.
 ./build.sh            # builds build/Spacebar.app
 ./build.sh run        # builds, then restarts it from build/ in the background
 ./build.sh install    # builds, copies it to /Applications, then restarts it from there
+./build.sh dist       # builds for Apple silicon and Intel, then packs it for sharing in dist/
 ```
 
 `install` won't replace a different app that happens to be called Spacebar.app.
@@ -72,6 +73,18 @@ Only the Command Line Tools are needed (`xcode-select --install`), not Xcode.
 Spacebar used to be called Taskbar, then Probar. Its bundle ID is still `local.Taskbar`, the project folder and code keep the old name, and so does the signing certificate. That way your settings, pinned apps, to-dos, stopwatches and permissions carry over. Installing over an older Taskbar.app or Probar.app removes that copy and moves Open at Login to Spacebar.app.
 
 To open Spacebar at login, turn on **Open at Login** in the bar's right-click menu, or start it once with `open /Applications/Spacebar.app --args --open-at-login`. Do this from the copy in /Applications, because the login item points at whichever copy turned it on.
+
+## Sharing it
+
+`./build.sh dist` makes a universal build, for Apple silicon and Intel Macs. It packs it twice, each copy with a Read Me First that has the install steps (from `Resources/ReadMeFirst.txt`):
+
+- `dist/Spacebar-<version>.dmg`, a disk image with an Applications shortcut to drag the app onto
+- `dist/Spacebar-<version>.zip`
+- `dist/Spacebar-<version>.sha256`, with SHA-256 checksums of both
+
+The version is `CFBundleShortVersionString` in `Resources/Info.plist`. Raise it, and `CFBundleVersion`, before packing a new release. `dist/` isn't committed: attach the files to a release on your git host instead.
+
+The app is signed with your local certificate, which other Macs don't trust. The first time someone opens it, macOS blocks it, and they allow it once under System Settings › Privacy & Security › Open Anyway. The read-me walks them through it. Later builds signed with the same certificate keep their permissions when they update. To open without that step, Spacebar would need signing with a Developer ID certificate from the Apple Developer Program, and notarizing by Apple.
 
 ## How windows are kept above the taskbar
 

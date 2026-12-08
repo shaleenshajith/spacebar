@@ -1,13 +1,16 @@
 #!/bin/bash
-# Builds build/Taskbar.app with swiftc. Needs only the Command Line Tools, not Xcode.
+# Builds build/Spacebar.app with swiftc. Needs only the Command Line Tools, not Xcode.
 #   ./build.sh          build
 #   ./build.sh run      build, then (re)start it from build/
 #   ./build.sh install  build, copy it to /Applications, then (re)start it from there
+#   ./build.sh dist     build for Apple silicon and Intel, then pack it for sharing in dist/
 set -euo pipefail
 cd "$(dirname "$0")"
 
 APP="build/Spacebar.app"
-FLAGS=(-swift-version 5 -O -target "$(uname -m)-apple-macos14.0")
+MIN_MACOS=14.0
+FLAGS=(-swift-version 5 -O)
+HOST_TARGET=(-target "$(uname -m)-apple-macos$MIN_MACOS")
 
 # Some Command Line Tools installs keep a stale module map from an older version,
 # and every Swift build then fails with "redefinition of module 'SwiftBridging'".
@@ -33,12 +36,22 @@ fi
 
 mkdir -p build
 
-echo "▸ Compiling"
-swiftc "${FLAGS[@]}" -parse-as-library Sources/Taskbar/*.swift -o build/Spacebar
+if [[ "${1:-}" == dist ]]; then
+  # One binary for both kinds of Mac.
+  for arch in arm64 x86_64; do
+    echo "▸ Compiling for $arch"
+    swiftc "${FLAGS[@]}" -target "$arch-apple-macos$MIN_MACOS" -parse-as-library Sources/Taskbar/*.swift -o "build/Spacebar-$arch"
+  done
+  lipo -create build/Spacebar-arm64 build/Spacebar-x86_64 -output build/Spacebar
+  rm build/Spacebar-arm64 build/Spacebar-x86_64
+else
+  echo "▸ Compiling"
+  swiftc "${FLAGS[@]}" "${HOST_TARGET[@]}" -parse-as-library Sources/Taskbar/*.swift -o build/Spacebar
+fi
 
 if [[ ! -f build/AppIcon.icns ]]; then
   echo "▸ Drawing the icon"
-  swiftc "${FLAGS[@]}" scripts/make-icon.swift -o build/make-icon
+  swiftc "${FLAGS[@]}" "${HOST_TARGET[@]}" scripts/make-icon.swift -o build/make-icon
   rm -rf build/AppIcon.iconset
   build/make-icon build/AppIcon.iconset
   iconutil -c icns build/AppIcon.iconset -o build/AppIcon.icns
@@ -120,5 +133,28 @@ case "${1:-}" in
     done
     open -g "$INSTALLED" ${args[@]+"${args[@]}"}
     echo "✓ Installed $INSTALLED"
+    ;;
+  dist)
+    # The app and a read-me, as a disk image (with an Applications shortcut to
+    # drag onto) and as a zip, named by the version in Resources/Info.plist.
+    version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resources/Info.plist)"
+    name="Spacebar-$version"
+    stage="build/dist/$name"
+    rm -rf build/dist "dist/$name.dmg" "dist/$name.zip"
+    mkdir -p "$stage" dist
+    cp -R "$APP" "$stage/"
+    cp Resources/ReadMeFirst.txt "$stage/Read Me First.txt"
+
+    echo "▸ Zipping"
+    # No resource forks or extended attributes: they'd unzip as "._" files.
+    ditto -c -k --norsrc --noextattr --keepParent "$stage" "dist/$name.zip"
+
+    echo "▸ Making the disk image"
+    ln -s /Applications "$stage/Applications"
+    hdiutil create -quiet -volname "Spacebar $version" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "dist/$name.dmg"
+    rm -rf build/dist
+
+    (cd dist && shasum -a 256 "$name.dmg" "$name.zip" > "$name.sha256")
+    echo "✓ Packed dist/$name.dmg and dist/$name.zip ($(lipo -archs "$APP/Contents/MacOS/Spacebar"))"
     ;;
 esac

@@ -1,6 +1,7 @@
-# Build output (./build.sh)
+# Build output (./build.sh) and packed copies for sharing (./build.sh dist)
 build/
 .build/
+dist/
 
 # macOS
 .DS_Store
