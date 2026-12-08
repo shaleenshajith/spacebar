@@ -1,0 +1,11 @@
+# Build output (./build.sh)
+build/
+.build/
+
+# macOS
+.DS_Store
+
+# Signing material never belongs here: scripts/make-signing-identity.sh keeps it
+# in ~/Library, but guard against copies.
+*.p12
+*.keychain-db
