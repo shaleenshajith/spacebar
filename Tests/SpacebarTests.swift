@@ -21,6 +21,8 @@ enum SpacebarTests {
         test("Countdown runs pause and carry on", countdownRuns)
         test("Snake moves, eats, and dies at walls and itself", snake)
         test("Clipboard skips passwords and matches repeats", clipboard)
+        test("Home menu: Finder favourites, then the home folder", homeMenu)
+        test("Trash: items from the folder's link count", trashCount)
         test("Screen time splits at midnight", screenTimeSplit)
         test("Dock badges: what counts as news", dockBadgeNews)
         test("Durations read naturally", durations)
@@ -275,6 +277,52 @@ enum SpacebarTests {
         check(ClipboardEntry(kind: .text, text: "decade").color == nil, "a word made of hex letters isn't a colour")
         check(ClipboardEntry(kind: .text, text: "#decade").color != nil, "unless it has a #")
         check(ClipboardEntry(kind: .text, text: "hello!").color == nil, "words aren't colours")
+    }
+
+    // MARK: Home and Trash
+
+    private static func homeMenu() {
+        // Whatever Finder's sidebar holds here, it's only files and folders that exist.
+        for favourite in FinderFavourite.all() {
+            check(favourite.url.isFileURL && FileManager.default.fileExists(atPath: favourite.url.path),
+                  "\(favourite.name) isn't a file that's there: \(favourite.url)")
+        }
+
+        let home = HomeFolder.shared
+        let favourites = [
+            FinderFavourite(name: "Applications", url: URL(fileURLWithPath: "/Applications")),
+            FinderFavourite(name: "Temporary", url: FileManager.default.temporaryDirectory),
+        ]
+        let menu = home.menu(favourites: favourites)
+        let titles = menu.items.map { $0.isSeparatorItem ? "—" : $0.title }
+        equal(titles, ["Finder Favourites", "Applications", "Temporary", "—", "Choose Home Folder…", "Use Downloads"])
+        check(menu.items.first?.isSectionHeader == true, "the favourites have a heading")
+        check(menu.items[1].image != nil, "favourites have their icons")
+
+        let plain = home.menu(favourites: []).items.map { $0.isSeparatorItem ? "—" : $0.title }
+        equal(plain, ["Open \(home.name)", "—", "Choose Home Folder…", "Use Downloads"], "with no favourites")
+    }
+
+    private static func trashCount() {
+        equal(Trash.count(linkCount: 2, hasDSStore: false), 0, "an empty folder")
+        equal(Trash.count(linkCount: 3, hasDSStore: true), 0, "only Finder's .DS_Store")
+        equal(Trash.count(linkCount: 3, hasDSStore: false), 1, "one item")
+        equal(Trash.count(linkCount: 6, hasDSStore: true), 3, "three items and .DS_Store")
+        equal(Trash.tooltip(count: 0), "Open Trash (empty)")
+        equal(Trash.tooltip(count: 1), "Open Trash (1 item)")
+        equal(Trash.tooltip(count: nil), "Open Trash")
+
+        // The same counting on a real APFS folder, as the Trash uses it.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SpacebarTrashTest-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for name in ["a", "b", ".DS_Store"] {
+            FileManager.default.createFile(atPath: folder.appendingPathComponent(name).path, contents: Data())
+        }
+        try? FileManager.default.createDirectory(at: folder.appendingPathComponent("c"), withIntermediateDirectories: false)
+        var info = stat()
+        guard stat(folder.path, &info) == 0 else { return check(false, "couldn't read the test folder") }
+        equal(Trash.count(linkCount: Int(info.st_nlink), hasDSStore: true), 3, "two files and a folder on disk")
     }
 
     // MARK: Screen time

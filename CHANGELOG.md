@@ -2,6 +2,11 @@
 
 Each version's section becomes its release notes on GitHub, and what Spacebar shows when it offers the update.
 
+## 1.3
+
+- A Trash button next to Home. Click it to open the Trash on the desktop you're on, or right-click it to empty the Trash.
+- Right-click the Home button to see the folders pinned in Finder's sidebar, and open one in a new Finder window.
+
 ## 1.2
 
 - Spacebar now updates itself. Once a day it asks GitHub whether there's a newer version and, if there is, shows what's new and offers to install it. Turn this off in Settings › General.

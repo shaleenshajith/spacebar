@@ -16,8 +16,11 @@ A Windows-style taskbar for macOS 14 and later. It's a native AppKit + SwiftUI a
   - Browser tabs (Safari, Chrome, Brave, Edge, Vivaldi) are read through AppleScript. The first time you hover over each browser, macOS asks whether Spacebar may control it. If you said no, the list shows a link to change it.
   - Finder, Terminal and other apps with macOS tabs show their tabs through Accessibility.
   - **New Tab** at the bottom opens a tab in that desktop's window. Apps without tabs get **New Window** if their File menu has it.
-- **Home button** next to Start: opens your Downloads folder in a new Finder window on the desktop you're on. Right-click it, or the bar, to choose another folder. The first time, macOS asks whether Spacebar may control Finder.
-- **Pinned apps** that aren't running sit, icon only, just right of the Home button.
+- **Home button** next to Start: opens your Downloads folder in a new Finder window on the desktop you're on. The first time, macOS asks whether Spacebar may control Finder.
+  - Right-click it for your **Finder Favourites**, the folders pinned in Finder's sidebar, in the same order. Choose one to open it in a new Finder window on this desktop too.
+  - **Choose Home Folder…** (also in the bar's right-click menu) picks another folder for the button, and **Use Downloads** goes back.
+- **Trash button** next to Home: opens the Trash in a new Finder window on the desktop you're on. Hover over it to see how many items are in it. Right-click it for **Empty Trash…**, which asks first, as Finder does.
+- **Pinned apps** that aren't running sit, icon only, just right of the Trash button.
 - **Badges.** The Dock hides under the taskbar, so Spacebar shows its badges (unread mail, new messages) on the app buttons instead. When a badge appears or its number goes up in an app you're not using, that app's button glows orange until you switch to it. Needs Accessibility.
 - **Apps that stop responding** turn grey, say **Not Responding**, and get a red ✕ at the right end of their button. Click the ✕ to force quit the app (Spacebar asks first, because anything unsaved is lost). An app counts as stuck once it has gone five seconds without answering. Right-click any app and hold ⌥ for **Force Quit** too. Needs Accessibility.
 - **Windows stop above the taskbar.** Maximize, zoom and tiling all leave the taskbar's strip free (see below).
@@ -148,7 +151,7 @@ Only the display with the Dock gets this reserved space.
 | Window lists in the right-click menu, restoring minimized windows, raising the exact window, closing a window | Accessibility | You choose **Show Window List…** or **Enable Window Lists…** |
 | Switching to a desktop when the app you clicked also has windows on this one, and Send to | Accessibility | The first time it's needed |
 | Browser tabs in the hover list | Automation (one per browser) | The first time you hover over that browser |
-| Home opening a new Finder window | Automation (Finder) | The first time you click Home |
+| Home, Finder Favourites and Trash opening a new Finder window, and Empty Trash | Automation (Finder) | The first time you click Home or Trash |
 | Tab and window titles on the buttons | Screen Recording | You choose **Show Tab & Window Titles…** |
 | Log Out, Restart and Shut Down dialogs | Automation (loginwindow) | The first time you use one |
 | Badges on app buttons, Not Responding and its ✕ | Accessibility | Settings › Permissions |

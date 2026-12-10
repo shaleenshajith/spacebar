@@ -164,6 +164,7 @@ struct TaskbarView: View {
         HStack(spacing: 4) {
             StartButton(open: openStart, menu: { model.startButtonMenu() })
             HomeButton()
+            TrashButton()
             if !model.launchers.isEmpty {
                 HStack(spacing: 1) {
                     ForEach(model.launchers) { item in
