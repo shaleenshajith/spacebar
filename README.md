@@ -73,23 +73,24 @@ A Windows-style taskbar for macOS 14 and later. It's a native AppKit + SwiftUI a
 
   It never grabs a tab or a button: it checks with Accessibility what's under the pointer first, and leaves the window alone if there's no safe spot. Needs Accessibility.
 - **Right-click the Start button** for quick links like Activity Monitor and Terminal, plus the power menu.
-- **Right-click an empty part of the bar** for quick settings (app names, centered icons, keeping windows above the taskbar, the Home key, opening at login), **Spacebar Settings…**, **Add or Remove Widgets…**, **About Spacebar**, restarting and quitting.
+- **Right-click an empty part of the bar** for quick settings (app names, centered icons, keeping windows above the taskbar, the Home key, opening at login), **Spacebar Settings…**, **Add or Remove Widgets…**, **About Spacebar**, **Check for Updates…**, restarting and quitting.
 - **Settings** has four tabs:
-  - **General:** the same settings as the right-click menu, plus the Home folder and **Uninstall…**.
+  - **General:** the same settings as the right-click menu, plus the Home folder, updates and **Uninstall…**.
   - **Widgets:** switch each tray widget on or off, and clear the clipboard history or screen time.
   - **Permissions:** whether Accessibility and Screen Recording are on, with a button for each.
-  - **About:** the version, the welcome window, and the log.
+  - **About:** the version, Check for Updates, the welcome window, and the log.
 
   Opening Spacebar again while it runs (from Finder or Spotlight) also opens Settings.
 - **The first time** Spacebar opens without its permissions, a welcome window lists them, with a tick as each one is turned on.
 - **VoiceOver** reads the taskbar's buttons by name, with their badges and state, and can click them or open their menus.
+- **Updates.** Once a day Spacebar asks GitHub whether there's a newer version. If there is, it shows what's new and offers **Install and Relaunch**: it downloads the update, checks that it's signed with Spacebar's own certificate, swaps it in and restarts, keeping your settings and permissions. **Check for Updates…** is in the bar's right-click menu and in Settings, where you can also turn the daily check off.
 
 ## Build and run
 
 Only the Command Line Tools are needed (`xcode-select --install`), not Xcode.
 
 ```sh
-./scripts/make-signing-identity.sh   # once: a certificate that keeps permissions across rebuilds
+./scripts/make-signing-identity.sh   # once: a certificate that keeps permissions across rebuilds (see Signing)
 ./build.sh            # builds build/Spacebar.app
 ./build.sh run        # builds, then restarts it from build/ in the background
 ./build.sh install    # builds, copies it to /Applications, then restarts it from there
@@ -103,17 +104,30 @@ Spacebar used to be called Taskbar, then Probar. Its bundle ID is still `local.T
 
 To open Spacebar at login, turn on **Open at Login** in the bar's right-click menu, or start it once with `open /Applications/Spacebar.app --args --open-at-login`. Do this from the copy in /Applications, because the login item points at whichever copy turned it on.
 
-## Sharing it
+## Releases
 
-`./build.sh dist` makes a universal build, for Apple silicon and Intel Macs. It packs it twice, each copy with a Read Me First that has the install steps (from `Resources/ReadMeFirst.txt`):
+GitHub builds, signs and publishes releases on one of its Macs, with [.github/workflows/release.yml](.github/workflows/release.yml). To publish a new version:
 
-- `dist/Spacebar-<version>.dmg`, a disk image with an Applications shortcut to drag the app onto
-- `dist/Spacebar-<version>.zip`
-- `dist/Spacebar-<version>.sha256`, with SHA-256 checksums of both
+1. Raise `CFBundleShortVersionString` in `Resources/Info.plist`, and `CFBundleVersion` by one.
+2. Add a `## <version>` section at the top of [CHANGELOG.md](CHANGELOG.md). It becomes the release notes, and it's what Spacebar shows when it offers the update.
+3. Commit and push, then run `scripts/release.sh`. It checks those steps, tags the commit (for example `v1.2`) and pushes the tag.
 
-The version is `CFBundleShortVersionString` in `Resources/Info.plist`. Raise it, and `CFBundleVersion`, before packing a new release. `dist/` isn't committed: attach the files to a release on your git host instead.
+GitHub then runs the tests, builds for Apple silicon and Intel, checks the signature, and publishes `Spacebar-<version>.dmg`, `.zip` and `.sha256` as a release. Within a day, every copy of Spacebar offers it. To try a build without publishing it, run the workflow by hand (Actions › Release › Run workflow): its files stay under that run for a week.
 
-The app is signed with your local certificate, which other Macs don't trust. The first time someone opens it, macOS blocks it, and they allow it once under System Settings › Privacy & Security › Open Anyway. The read-me walks them through it. Later builds signed with the same certificate keep their permissions when they update. To open without that step, Spacebar would need signing with a Developer ID certificate from the Apple Developer Program, and notarizing by Apple.
+`./build.sh dist` makes the same files on your Mac, in `dist/` (not committed). Each has a Read Me First with the install steps, from `Resources/ReadMeFirst.txt`.
+
+### Signing
+
+Every release is signed with one self-signed certificate, "Taskbar Local Signing", made once by `scripts/make-signing-identity.sh` and valid until December 2036. It lives in a keychain of its own, `~/Library/Keychains/taskbar-signing.keychain-db`, and that keychain's password is in `~/Library/Application Support/Taskbar Signing/keychain-password`. Because every release carries the same signature:
+
+- macOS keeps Spacebar's permissions when it updates.
+- The updater installs only builds signed with it (see [scripts/signing-requirement.txt](scripts/signing-requirement.txt)), so nobody else can publish an update.
+
+GitHub keeps the keychain and its password as two encrypted Actions secrets, `SIGNING_KEYCHAIN` and `SIGNING_KEYCHAIN_PASSWORD`, which `scripts/upload-signing-secrets.sh` sets. Only workflows started by a tag, or by someone who can change the repo, can read them. Pull requests from forks can't, and GitHub never shows them again.
+
+To sign on another Mac, copy the keychain file and its password there, then run `scripts/import-signing-keychain.sh path/to/taskbar-signing.keychain-db`. It checks that the keychain holds Spacebar's certificate. Keep both in a password manager as a backup, and never put them in the repo. Don't run `make-signing-identity.sh` on a second Mac: it would make a new certificate, whose builds the updater refuses and which people would have to grant permissions to again.
+
+Other Macs don't trust a self-signed certificate, so the first time someone opens Spacebar, macOS blocks it until they choose Open Anyway under System Settings › Privacy & Security. The read-me and the release notes walk them through it, and updates don't ask again. To skip that step, Spacebar would need a Developer ID certificate from the Apple Developer Program, and notarizing by Apple.
 
 ## How windows are kept above the taskbar
 
@@ -186,7 +200,7 @@ A few widgets lean on things macOS doesn't document:
 
 ## Your data
 
-Spacebar keeps its settings, pinned apps, to-dos, stopwatches, timers and Snake score in its preferences (`local.Taskbar`). Clipboard history and screen time are in `~/Library/Application Support/Spacebar`. Nothing leaves your Mac. To try things without touching that folder, start Spacebar with the environment variable `SPACEBAR_SUPPORT_DIR` set to another folder.
+Spacebar keeps its settings, pinned apps, to-dos, stopwatches, timers and Snake score in its preferences (`local.Taskbar`). Clipboard history and screen time are in `~/Library/Application Support/Spacebar`. The only thing that goes online is the update check: once a day, unless you turn it off in Settings › General, Spacebar asks `api.github.com` for the newest release, and the request carries only Spacebar's version number. To try things without touching that folder, start Spacebar with the environment variable `SPACEBAR_SUPPORT_DIR` set to another folder.
 
 ## Uninstalling
 
@@ -205,6 +219,7 @@ Choose **Uninstall…** in Settings › General. Spacebar puts your Dock back, t
 - which clipboard contents are kept, and hex colours
 - splitting screen time at midnight
 - what counts as a new badge
+- which versions count as newer, reading GitHub's release, and the signature an update needs
 
 ## Scripting
 
@@ -212,6 +227,12 @@ To open the Start menu from another tool, for example a hotkey app or Shortcuts:
 
 ```sh
 osascript -l JavaScript -e 'ObjC.import("Foundation"); $.NSDistributedNotificationCenter.defaultCenter.postNotificationNameObjectUserInfoDeliverImmediately("local.Taskbar.toggleStartMenu", $(), $(), true)'
+```
+
+Starting Spacebar with `--check-for-updates` checks for updates as the menu item does, and `--install-update` also installs a newer version without asking. Both apply when Spacebar starts, not to a copy that's already running:
+
+```sh
+open /Applications/Spacebar.app --args --install-update
 ```
 
 ## Layout
@@ -226,6 +247,7 @@ osascript -l JavaScript -e 'ObjC.import("Foundation"); $.NSDistributedNotificati
 | `DockBadges.swift` | Dock badges on the app buttons, and the attention glow |
 | `NotResponding.swift` | Spots stuck apps, and the ✕ that force quits them |
 | `Settings.swift` | The Settings, Welcome and About windows, and uninstalling |
+| `Updater.swift` | Checks GitHub for a newer version, then downloads, checks and installs it |
 | `Widgets.swift` | The list of tray widgets and which are shown, plus pieces the flyouts share |
 | `StartMenu.swift` | App catalog, search, and the Start menu |
 | `Flyout.swift` | The shared popup window, the calendar and the volume flyout |
@@ -251,7 +273,7 @@ osascript -l JavaScript -e 'ObjC.import("Foundation"); $.NSDistributedNotificati
 | `Power.swift` | Lock, sleep, log out, restart, shut down |
 | `Support.swift` | Mouse handling, blur, menus built from closures, global hot keys, the log |
 
-All of these live in `Sources/Taskbar/`.
+All of these live in `Sources/Taskbar/`. The signing and release scripts are in `scripts/`, and the release workflow is in `.github/workflows/`.
 
 ### Icons
 

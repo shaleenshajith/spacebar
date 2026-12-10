@@ -172,4 +172,9 @@ enum TrashWatcher {
         source.resume()
         Self.source = source
     }
+
+    static func stop() {
+        source?.cancel()
+        source = nil
+    }
 }

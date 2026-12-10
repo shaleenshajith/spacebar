@@ -692,6 +692,7 @@ final class TaskbarModel: ObservableObject {
         menu.addAction("Spacebar Settings…", symbol: "gearshape") { SpacebarWindows.shared.showSettings() }
         menu.addAction("Add or Remove Widgets…", symbol: "square.grid.2x2") { SpacebarWindows.shared.showSettings(.widgets) }
         menu.addAction("About Spacebar", symbol: "info.circle") { SpacebarWindows.shared.showAbout() }
+        menu.addAction("Check for Updates…", symbol: "arrow.down.circle") { Updater.shared.checkNow() }
         menu.addItem(.separator())
         menu.addAction("Restart Spacebar") { self.restartTaskbar() }
         menu.addAction("Quit Spacebar") {
@@ -753,8 +754,7 @@ final class TaskbarModel: ObservableObject {
 
     /// Quits and opens Spacebar again, leaving the Dock as it is.
     func restartTaskbar() {
-        runProcess("/bin/sh", ["-c", "sleep 0.6; /usr/bin/open -g \"$0\"", Bundle.main.bundlePath])
-        NSApp.terminate(nil)
+        relaunchSpacebar()
     }
 
     var launchesAtLogin: Bool { SMAppService.mainApp.status == .enabled }

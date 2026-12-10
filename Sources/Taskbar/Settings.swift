@@ -13,6 +13,7 @@ final class SpacebarWindows {
 
     private var settings: NSWindow?
     private var welcome: NSWindow?
+    private var update: NSWindow?
     private let settingsTab = SettingsTabState()
 
     func showSettings(_ tab: SettingsTab? = nil) {
@@ -28,6 +29,31 @@ final class SpacebarWindows {
                                           content: WelcomeView(close: { [weak self] in self?.welcome?.close() }))
         welcome = window
         present(window)
+    }
+
+    func showUpdate() {
+        let height = UpdateView.height(for: Updater.shared.state)
+        let window = update ?? makeWindow(
+            title: "Spacebar Update", size: NSSize(width: 460, height: height),
+            content: UpdateView(close: { [weak self] in self?.closeUpdate() },
+                                resize: { [weak self] in self?.resizeUpdate(to: $0) })
+        )
+        update = window
+        present(window)
+    }
+
+    /// Grows or shrinks the update window downwards, keeping its top in place.
+    private func resizeUpdate(to height: CGFloat) {
+        guard let window = update else { return }
+        var frame = window.frame
+        let change = height - window.contentRect(forFrameRect: frame).height
+        frame.origin.y -= change
+        frame.size.height += change
+        window.setFrame(frame, display: true, animate: window.isVisible)
+    }
+
+    func closeUpdate() {
+        update?.close()
     }
 
     /// On first launch, if Spacebar still needs a permission.
@@ -104,9 +130,10 @@ struct SettingsView: View {
     }
 }
 
-private struct GeneralSettings: View {
+struct GeneralSettings: View {
     @ObservedObject var model = TaskbarModel.shared
     @ObservedObject var home = HomeFolder.shared
+    @ObservedObject var updater = Updater.shared
     @State private var reservesDock = DockReserve.isEnabled
     @State private var homeKey = StartHotKeys.shared.homeKeyEnabled
     @State private var opensAtLogin = TaskbarModel.shared.launchesAtLogin
@@ -143,6 +170,19 @@ private struct GeneralSettings: View {
                         opensAtLogin = model.launchesAtLogin
                     }
             }
+            Section("Updates") {
+                Toggle(isOn: $updater.checksAutomatically) {
+                    Text("Check for updates automatically")
+                    Text("Once a day, Spacebar asks GitHub whether there's a newer version. It sends only its version number.")
+                }
+                LabeledContent {
+                    Button("Check Now") { Updater.shared.checkNow() }
+                        .disabled(updater.isBusy)
+                } label: {
+                    Text("Version \(Updater.currentVersion)")
+                    Text(lastChecked)
+                }
+            }
             Section {
                 LabeledContent {
                     Button("Uninstall…") { Uninstaller.confirm() }
@@ -158,6 +198,14 @@ private struct GeneralSettings: View {
             homeKey = StartHotKeys.shared.homeKeyEnabled
             opensAtLogin = model.launchesAtLogin
         }
+    }
+
+    private var lastChecked: String {
+        guard let date = updater.lastChecked else { return "Not checked yet" }
+        let when = Calendar.current.isDateInToday(date)
+            ? "today at \(date.formatted(date: .omitted, time: .shortened))"
+            : date.formatted(date: .abbreviated, time: .shortened)
+        return "Last checked \(when)"
     }
 }
 
@@ -243,6 +291,7 @@ private struct AboutSettings: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
             HStack {
+                Button("Check for Updates…") { Updater.shared.checkNow() }
                 Button("Show Welcome") { SpacebarWindows.shared.showWelcome() }
                 Button("Show Log") {
                     NSWorkspace.shared.activateFileViewerSelecting([TaskbarLog.url])

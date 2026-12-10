@@ -111,7 +111,7 @@ stop_spacebar() {
   local stopped=1 name pid
   local notes="$HOME/Library/Application Support/Spacebar/Running"
   mkdir -p "$notes"
-  for pid in $(pgrep -f "/(Spacebar|Taskbar|Probar)\.app/Contents/MacOS/(Spacebar|Taskbar|Probar)$" || true); do
+  for pid in $(pgrep -f "/(Spacebar|Taskbar|Probar)\.app/Contents/MacOS/(Spacebar|Taskbar|Probar)( |$)" || true); do
     touch "$notes/clean-exit-$pid"
   done
   for name in Spacebar "${OLD_NAMES[@]}"; do

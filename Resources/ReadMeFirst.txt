@@ -51,6 +51,10 @@ GOOD TO KNOW
 - Clipboard History and Screen Time stay on your Mac, in
   ~/Library/Application Support/Spacebar. Passwords copied from password
   managers are never kept.
+- Spacebar updates itself. Once a day it asks GitHub whether there's a
+  newer version, and offers to install it. Turn this off in Settings ›
+  General, or check any time with Check for Updates in the bar's
+  right-click menu. Updates don't ask you to confirm Open Anyway again.
 - If something doesn't work, Spacebar's log at ~/Library/Logs/Spacebar.log
   may say why.
 

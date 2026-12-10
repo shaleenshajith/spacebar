@@ -11,6 +11,11 @@
 # never see it. Its password is kept in a file only you can read.
 #
 # Run once; build.sh picks it up automatically. Running it again does nothing.
+#
+# Spacebar's releases are all signed with one certificate, made here once. On
+# another Mac, copy that one over with import-signing-keychain.sh instead: a
+# new certificate signs builds that the in-app updater won't install, and that
+# need their permissions granted again.
 set -euo pipefail
 
 NAME="Taskbar Local Signing"
@@ -22,6 +27,13 @@ OPENSSL=/usr/bin/openssl   # macOS's LibreSSL: its .p12 files import cleanly
 if [[ -f "$KEYCHAIN" && -f "$PASSWORD_FILE" ]]; then
   echo "Already set up: $KEYCHAIN"
   exit 0
+fi
+
+if [[ -t 0 ]]; then
+  echo "This makes a new signing certificate. If Spacebar's certificate already"
+  echo "exists on another Mac or on GitHub, use scripts/import-signing-keychain.sh"
+  read -r -p "instead. Make a new one? [y/N] " answer
+  [[ "$answer" == [yY]* ]] || exit 1
 fi
 
 # A keychain whose password file is gone can't be unlocked again: move it aside

@@ -1,4 +1,5 @@
 import AppKit
+import Security
 import SQLite3
 
 /// Spacebar's tests: `./build.sh test`. Built with all of Spacebar's code and
@@ -23,6 +24,9 @@ enum SpacebarTests {
         test("Screen time splits at midnight", screenTimeSplit)
         test("Dock badges: what counts as news", dockBadgeNews)
         test("Durations read naturally", durations)
+        test("Updates: which versions are newer", updateVersions)
+        test("Updates: reading GitHub's release", updateRelease)
+        test("Updates: the signature an update needs", updateRequirement)
 
         print("")
         if failures.isEmpty {
@@ -304,5 +308,55 @@ enum SpacebarTests {
         equal(formatDuration(3600), "1 h")
         equal(formatDuration(5400), "1 h 30 min")
         equal(formatDuration(150, showSeconds: true), "2 min 30 s")
+    }
+
+    // MARK: Updates
+
+    private static func updateVersions() {
+        check(Updater.isNewer("1.2", than: "1.1"), "1.2 after 1.1")
+        check(Updater.isNewer("1.10", than: "1.9"), "1.10 after 1.9, not before")
+        check(Updater.isNewer("1.2.1", than: "1.2"), "1.2.1 after 1.2")
+        check(Updater.isNewer("v2.0", than: "1.9.9"), "a leading v")
+        check(!Updater.isNewer("1.2", than: "1.2"), "the same version")
+        check(!Updater.isNewer("1.2.0", than: "1.2"), "1.2.0 is 1.2")
+        check(!Updater.isNewer("1.1", than: "1.2"), "older")
+        check(!Updater.isNewer("beta", than: "1.2"), "not a version")
+        equal(Updater.parts("v1.2.3"), [1, 2, 3])
+        equal(Updater.parts("1.x"), [])
+    }
+
+    private static func updateRelease() throws {
+        let json = """
+            {"tag_name": "v1.3", "html_url": "https://github.com/o/r/releases/tag/v1.3",
+             "body": "- Faster\\r\\n- Fixes\\r\\n\\r\\n---\\r\\n**New to Spacebar?** Install it like this.",
+             "assets": [
+               {"name": "Spacebar-1.3.dmg", "browser_download_url": "https://example.com/Spacebar-1.3.dmg"},
+               {"name": "Spacebar-1.3.zip", "browser_download_url": "https://example.com/Spacebar-1.3.zip"}
+             ]}
+            """
+        guard let release = Updater.parseRelease(Data(json.utf8)) else {
+            check(false, "the release should read")
+            return
+        }
+        equal(release.version, "1.3")
+        equal(release.download.absoluteString, "https://example.com/Spacebar-1.3.zip", "the zip, not the disk image")
+        equal(release.notes, "- Faster\n- Fixes", "the notes stop at ---")
+        equal(release.page.absoluteString, "https://github.com/o/r/releases/tag/v1.3")
+
+        let noZip = json.replacingOccurrences(of: "Spacebar-1.3.zip", with: "Other.zip")
+        check(Updater.parseRelease(Data(noZip.utf8)) == nil, "no zip, no release")
+        check(Updater.parseRelease(Data("{}".utf8)) == nil, "not a release")
+
+        let notes = String(UpdateView.notes("## Fixed\n- **Faster** start").characters)
+        equal(notes, "Fixed\n• Faster start")
+    }
+
+    private static func updateRequirement() throws {
+        // The updater, scripts/import-signing-keychain.sh and the release
+        // workflow must all expect the same certificate.
+        let file = try String(contentsOfFile: "scripts/signing-requirement.txt", encoding: .utf8)
+        equal(file.trimmingCharacters(in: .whitespacesAndNewlines), Updater.requirement)
+        var requirement: SecRequirement?
+        equal(SecRequirementCreateWithString(Updater.requirement as CFString, [], &requirement), errSecSuccess, "macOS reads it")
     }
 }

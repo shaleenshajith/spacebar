@@ -75,6 +75,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !Spaces.canReadTitles { _ = CGRequestScreenCaptureAccess() }
         }
 
+        // Checks GitHub for a newer Spacebar about once a day (see Updater).
+        // `--check-for-updates` checks now, as the menu item does; `--install-update`
+        // also installs a newer version without asking.
+        Updater.shared.start()
+        if CommandLine.arguments.contains("--install-update") {
+            Updater.shared.installLatest()
+        } else if CommandLine.arguments.contains("--check-for-updates") {
+            Updater.shared.checkNow()
+        }
+
         // Lets scripts and other hotkey tools open the Start menu:
         //   osascript -l JavaScript -e 'ObjC.import("Foundation"); $.NSDistributedNotificationCenter.defaultCenter.postNotificationNameObjectUserInfoDeliverImmediately("local.Taskbar.toggleStartMenu", $(), $(), true)'
         DistributedNotificationCenter.default().addObserver(

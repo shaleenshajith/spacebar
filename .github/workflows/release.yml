@@ -1,0 +1,99 @@
+# Builds, signs and publishes Spacebar on one of GitHub's Macs.
+#
+# - Pushing a tag such as v1.2 (scripts/release.sh does it) publishes release
+#   1.2, with the notes from CHANGELOG.md. Copies of Spacebar offer it within a day.
+# - Running it by hand (Actions › Release › Run workflow) makes a test build,
+#   kept for a week under the run, and publishes nothing.
+#
+# It signs with the same certificate as Spacebar's own Macs, from two encrypted
+# secrets that scripts/upload-signing-secrets.sh sets: SIGNING_KEYCHAIN and
+# SIGNING_KEYCHAIN_PASSWORD. Only tags and people who can change the repo start
+# it; pull requests from forks can't, so they never see the secrets.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # to publish the release
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Use Swift 6.1, as Spacebar's Macs do
+        run: |
+          if [ -d /Applications/Xcode_16.4.app ]; then sudo xcode-select -s /Applications/Xcode_16.4.app; fi
+          swiftc --version
+          xcrun --show-sdk-version
+
+      - name: Check the version and find its notes
+        id: version
+        run: |
+          version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resources/Info.plist)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::The tag $GITHUB_REF_NAME doesn't match the version in Resources/Info.plist ($version)."
+            exit 1
+          fi
+          scripts/release-notes.sh "$version" > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Set up the signing certificate
+        env:
+          SIGNING_KEYCHAIN: ${{ secrets.SIGNING_KEYCHAIN }}
+          SIGNING_KEYCHAIN_PASSWORD: ${{ secrets.SIGNING_KEYCHAIN_PASSWORD }}
+        run: |
+          if [[ -z "$SIGNING_KEYCHAIN" || -z "$SIGNING_KEYCHAIN_PASSWORD" ]]; then
+            echo "::error::The signing secrets are missing: run scripts/upload-signing-secrets.sh on the Mac that has the certificate."
+            exit 1
+          fi
+          printf '%s' "$SIGNING_KEYCHAIN" | base64 --decode > "$RUNNER_TEMP/signing.keychain-db"
+          scripts/import-signing-keychain.sh "$RUNNER_TEMP/signing.keychain-db"
+          rm "$RUNNER_TEMP/signing.keychain-db"
+
+      - name: Test
+        run: ./build.sh test
+
+      - name: Build for Apple silicon and Intel
+        run: ./build.sh dist
+
+      - name: Check it's signed with Spacebar's certificate
+        run: |
+          codesign --verify --deep --strict -R scripts/signing-requirement.txt build/Spacebar.app
+          codesign -dvv build/Spacebar.app 2>&1 | grep -E "^(Authority|Identifier)="
+          lipo -archs build/Spacebar.app/Contents/MacOS/Spacebar
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/Spacebar-$VERSION.dmg" "dist/Spacebar-$VERSION.zip" "dist/Spacebar-$VERSION.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Spacebar $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+
+      - name: Keep the test build
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Spacebar-${{ steps.version.outputs.version }}-test
+          path: dist/
+          retention-days: 7
+
+      - name: Remove the signing keychain
+        if: always()
+        run: security delete-keychain "$HOME/Library/Keychains/taskbar-signing.keychain-db" 2>/dev/null || true
