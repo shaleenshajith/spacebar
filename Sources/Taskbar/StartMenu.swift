@@ -15,10 +15,42 @@ struct AppEntry: Identifiable, Hashable {
 @MainActor
 final class AppCatalog: ObservableObject {
     static let shared = AppCatalog()
+    private static let hiddenKey = "hiddenStartApps"
+
+    /// What Start lists: every app found, less the ones you've hidden.
     @Published private(set) var apps: [AppEntry] = []
+    /// Apps you've hidden from Start, by path. A pinned one still shows under Pinned.
+    @Published private(set) var hiddenPaths: Set<String>
+    private var found: [AppEntry] = []
+
+    private init() {
+        hiddenPaths = Set(UserDefaults.standard.stringArray(forKey: Self.hiddenKey) ?? [])
+    }
 
     func reload() {
-        apps = Self.scan()
+        found = Self.scan()
+        apps = found.filter { !hiddenPaths.contains($0.url.path) }
+    }
+
+    func hide(_ url: URL) {
+        hiddenPaths.insert(url.path)
+        saveHidden()
+    }
+
+    func unhideAll() {
+        hiddenPaths = []
+        saveHidden()
+    }
+
+    /// The hidden apps' names, A to Z, for Settings.
+    var hiddenNames: [String] {
+        hiddenPaths.map { appDisplayName(for: URL(fileURLWithPath: $0)) }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    private func saveHidden() {
+        UserDefaults.standard.set(hiddenPaths.sorted(), forKey: Self.hiddenKey)
+        apps = found.filter { !hiddenPaths.contains($0.url.path) }
     }
 
     /// All apps, grouped under their first letter ("#" for digits and symbols).
@@ -47,16 +79,21 @@ final class AppCatalog: ObservableObject {
             }
         }
 
+        // Three folders deep, for apps such as Creative Cloud, which is in
+        // /Applications/Utilities/Adobe Creative Cloud/ACC.
         func visit(_ directory: URL, depth: Int) {
             guard let children = try? fileManager.contentsOfDirectory(
                 at: directory,
-                includingPropertiesForKeys: [.isDirectoryKey],
+                includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey],
                 options: [.skipsHiddenFiles]
             ) else { return }
             for url in children {
                 if url.pathExtension == "app" {
-                    add(url)
-                } else if depth < 2, (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                    // Installers put helpers that never show a window in subfolders.
+                    if depth == 0 || !isBackgroundOnly(url) { add(url) }
+                } else if depth < 3,
+                          let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]),
+                          values.isDirectory == true, values.isPackage != true {
                     visit(url, depth: depth + 1)
                 }
             }
@@ -68,6 +105,34 @@ final class AppCatalog: ObservableObject {
         add(URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app"))
 
         return found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private static func isBackgroundOnly(_ app: URL) -> Bool {
+        AppKind.isBackgroundOnly(Bundle(url: app)?.infoDictionary)
+    }
+}
+
+/// What an app's Info.plist says about how it shows itself.
+enum AppKind {
+    /// LSBackgroundOnly: never a window, menu bar icon or Dock icon.
+    static func isBackgroundOnly(_ info: [String: Any]?) -> Bool {
+        flag("LSBackgroundOnly", in: info)
+    }
+
+    /// LSUIElement or LSBackgroundOnly: made to live in the menu bar or the
+    /// background, like Tailscale or Creative Cloud, not in the Dock.
+    static func isMenuBarOrBackground(_ info: [String: Any]?) -> Bool {
+        flag("LSUIElement", in: info) || flag("LSBackgroundOnly", in: info)
+    }
+
+    /// These keys are written as booleans, numbers or strings ("1", "YES").
+    private static func flag(_ key: String, in info: [String: Any]?) -> Bool {
+        switch info?[key] {
+        case let value as Bool: return value
+        case let value as NSNumber: return value.boolValue
+        case let value as String: return ["1", "yes", "true"].contains(value.lowercased())
+        default: return false
+        }
     }
 }
 
@@ -137,8 +202,25 @@ final class StartMenuController {
 
     var isOpen: Bool { panel != nil }
 
+    /// Opened by resting the pointer on the Start button, without the keyboard,
+    /// so it closes when the pointer leaves. Clicking the button, pressing Home
+    /// or ⌃⎋, or clicking into the menu keeps it, ready for typing.
+    private(set) var isPeeking = false
+    /// The pointer is on the Start button (see TaskbarPanel.sendEvent).
+    private(set) var isButtonHovered = false
+    private var buttonFrame: NSRect?
+    private var hoverScreen: NSScreen?
+    private var hoverDelay: Timer?
+    private var peekWatch: Timer?
+    private var pointerLeft: Date?
+
     func toggle(on screen: NSScreen?, source: String = "toggle") {
         TaskbarLog.write("Start menu toggle from \(source), open: \(isOpen)")
+        if isOpen, isPeeking, let panel {
+            stopPeeking()
+            panel.makeKey()
+            return
+        }
         if isOpen {
             close(reason: "toggled")
             return
@@ -151,7 +233,73 @@ final class StartMenuController {
         open(on: screen)
     }
 
-    func open(on screen: NSScreen) {
+    // MARK: Hover
+
+    func hoverButton(inside: Bool, view: NSView) {
+        hoverDelay?.invalidate()
+        hoverDelay = nil
+        isButtonHovered = inside
+        guard inside else { return }
+        if let window = view.window {
+            buttonFrame = window.convertToScreen(view.convert(view.bounds, to: nil))
+        }
+        hoverScreen = view.window?.screen
+        guard !isOpen else { return }
+        let timer = Timer(timeInterval: 0.3, repeats: false) { _ in
+            MainActor.assumeIsolated { StartMenuController.shared.peek() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        hoverDelay = timer
+    }
+
+    private func peek() {
+        hoverDelay = nil
+        // Not over a flyout or the launcher you opened on purpose.
+        guard isButtonHovered, !isOpen, NSEvent.pressedMouseButtons == 0, !DesktopLauncher.shared.isOpen,
+              !FlyoutController.shared.hasUnpinnedOpenedOnPurpose,
+              let screen = hoverScreen ?? NSScreen.main else { return }
+        TaskbarLog.write("Start menu peeking")
+        open(on: screen, takesFocus: false)
+        isPeeking = true
+        pointerLeft = nil
+        let timer = Timer(timeInterval: 0.1, repeats: true) { _ in
+            MainActor.assumeIsolated { StartMenuController.shared.watchPeek() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        peekWatch = timer
+    }
+
+    /// Closes the menu once the pointer has been off it and the button for a
+    /// moment, long enough to cross the gap between them.
+    private func watchPeek() {
+        guard isPeeking, let panel, !panel.isKeyWindow else {
+            // Closed, or clicked into, so it now closes as when opened with a click.
+            stopPeeking()
+            return
+        }
+        let pointer = NSEvent.mouseLocation
+        let busy = NSEvent.pressedMouseButtons != 0 || RunLoop.current.currentMode == .eventTracking
+        let over = panel.frame.insetBy(dx: -4, dy: -4).contains(pointer)
+            || (buttonFrame?.insetBy(dx: -2, dy: -2).contains(pointer) ?? false)
+        if over || busy {
+            pointerLeft = nil
+            return
+        }
+        let left = pointerLeft ?? Date()
+        pointerLeft = left
+        if Date().timeIntervalSince(left) > 0.35 { close(reason: "pointer left") }
+    }
+
+    private func stopPeeking() {
+        isPeeking = false
+        pointerLeft = nil
+        peekWatch?.invalidate()
+        peekWatch = nil
+    }
+
+    // MARK: Opening and closing
+
+    func open(on screen: NSScreen, takesFocus: Bool = true) {
         FlyoutController.shared.closeUnpinned()
         PreviewController.shared.hide()
         DesktopLauncher.shared.close()
@@ -176,7 +324,7 @@ final class StartMenuController {
             self?.handleKey(event, state: state, panel: panel) ?? false
         }
         self.panel = panel
-        Popup.show(panel, at: target)
+        Popup.show(panel, at: target, takesFocus: takesFocus)
 
         clickMonitor = Popup.outsideClickMonitor { [weak self] in
             MainActor.assumeIsolated { self?.close(reason: "clicked outside") }
@@ -187,6 +335,7 @@ final class StartMenuController {
         guard let panel else { return }
         TaskbarLog.write("Start menu closed: \(reason)")
         self.panel = nil
+        stopPeeking()
         lastDismiss = Date()
         if let clickMonitor {
             NSEvent.removeMonitor(clickMonitor)
@@ -488,6 +637,11 @@ private struct AppRow: View {
             Button("Show in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([entry.url])
                 dismiss()
+            }
+            if pinPosition == nil {
+                Divider()
+                // For helpers such as uninstallers that installers leave in Applications.
+                Button("Hide from Start") { AppCatalog.shared.hide(entry.url) }
             }
         }
     }

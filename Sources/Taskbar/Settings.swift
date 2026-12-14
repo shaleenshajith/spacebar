@@ -134,9 +134,11 @@ struct GeneralSettings: View {
     @ObservedObject var model = TaskbarModel.shared
     @ObservedObject var home = HomeFolder.shared
     @ObservedObject var updater = Updater.shared
+    @ObservedObject var catalog = AppCatalog.shared
     @State private var reservesDock = DockReserve.isEnabled
     @State private var homeKey = StartHotKeys.shared.homeKeyEnabled
     @State private var opensAtLogin = TaskbarModel.shared.launchesAtLogin
+    @ObservedObject var copyNote = CopyNote.shared
 
     var body: some View {
         Form {
@@ -162,6 +164,21 @@ struct GeneralSettings: View {
                         Button("Choose…") { HomeFolder.shared.choose() }
                     }
                 }
+                LabeledContent {
+                    Button("Show All") { catalog.unhideAll() }
+                        .disabled(catalog.hiddenPaths.isEmpty)
+                } label: {
+                    Text("Hidden from Start")
+                    Text(catalog.hiddenPaths.isEmpty
+                         ? "None. Right-click an app in Start to hide it."
+                         : catalog.hiddenNames.joined(separator: ", "))
+                }
+            }
+            Section("Copying") {
+                Toggle(isOn: $copyNote.isOn) {
+                    Text("Show what you copy")
+                    Text("A small note in the bottom-right corner, for ten seconds or until you paste. Passwords never show.")
+                }
             }
             Section("Startup") {
                 Toggle("Open Spacebar when you log in", isOn: $opensAtLogin)
@@ -181,6 +198,17 @@ struct GeneralSettings: View {
                 } label: {
                     Text("Version \(Updater.currentVersion)")
                     Text(lastChecked)
+                }
+            }
+            Section {
+                LabeledContent {
+                    HStack {
+                        Button("Export…") { SharedSettings.exportWithPanel() }
+                        Button("Import…") { SharedSettings.importWithPanel() }
+                    }
+                } label: {
+                    Text("Copy settings to another Mac")
+                    Text("Pinned apps, widgets, the Home folder and the Home key. Not your to-dos, stopwatches or clipboard.")
                 }
             }
             Section {
@@ -215,12 +243,19 @@ private struct WidgetSettings: View {
     var body: some View {
         Form {
             Section {
-                ForEach(TrayWidget.allCases) { widget in
+                ForEach(widgets.order) { widget in
                     Toggle(isOn: widgets.binding(widget)) {
                         HStack(spacing: 10) {
-                            LucideIcon(widget.icon, size: 16)
-                                .frame(width: 22)
-                                .foregroundStyle(.secondary)
+                            Group {
+                                if widget == .system {
+                                    // The ring's colours, green to red.
+                                    SystemRing(levels: [.good, .warning, .serious, .critical], size: 15, lineWidth: 3)
+                                } else {
+                                    LucideIcon(widget.icon, size: 16)
+                                }
+                            }
+                            .frame(width: 22)
+                            .foregroundStyle(.secondary)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(widget.name)
                                 Text(widget.summary)
@@ -233,10 +268,17 @@ private struct WidgetSettings: View {
             } header: {
                 Text("In the tray")
             } footer: {
-                Text("The clock and the Show Desktop strip are always there.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Drag widgets along the tray to rearrange them. The clock and the Show Desktop strip are always there.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if widgets.hasCustomOrder {
+                        Button("Reset Order") { widgets.resetOrder() }
+                            .controlSize(.small)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             Section("Saved data") {
                 LabeledContent("Clipboard history") {

@@ -55,6 +55,42 @@ enum Trash {
         }
     }
 
+    /// Files dropped on the Trash button. Finder moves them, so Put Back works
+    /// and it makes its sound; a disk dropped there is ejected, as in the Dock.
+    @MainActor
+    static func take(_ urls: [URL]) -> Bool {
+        let isDisk: (URL) -> Bool = { (try? $0.resourceValues(forKeys: [.isVolumeKey]).isVolume) == true }
+        for disk in urls where isDisk(disk) {
+            do {
+                try NSWorkspace.shared.unmountAndEjectDevice(at: disk)
+            } catch {
+                TaskbarLog.write("Couldn't eject \(disk.path): \(error.localizedDescription)")
+                NSSound.beep()
+            }
+        }
+        let files = urls.filter { !isDisk($0) && $0.standardizedFileURL != folder.standardizedFileURL }
+        guard !files.isEmpty else { return true }
+        let script = """
+            on run argv
+              set targets to {}
+              repeat with p in argv
+                set end of targets to ((POSIX file (contents of p)) as alias)
+              end repeat
+              tell application "Finder" to delete targets
+            end run
+            """
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard case .failure(let failure) = FinderScript.run(script, files.map(\.path)) else { return }
+            TaskbarLog.write("Finder couldn't move \(files.count) item(s) to the Trash (\(failure)); asking macOS instead")
+            DispatchQueue.main.async {
+                NSWorkspace.shared.recycle(files) { _, error in
+                    if let error { TaskbarLog.write("Couldn't move to the Trash: \(error.localizedDescription)") }
+                }
+            }
+        }
+        return true
+    }
+
     @MainActor
     static func menu() -> NSMenu {
         let menu = NSMenu()
@@ -156,7 +192,8 @@ struct TrashButton: View {
             icon: .trash2,
             tooltip: { Trash.tooltip(count: Trash.itemCount()) },
             onClick: { Trash.open() },
-            menu: { Trash.menu() }
+            menu: { Trash.menu() },
+            onDropFiles: { Trash.take($0) }
         )
     }
 }

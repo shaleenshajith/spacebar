@@ -97,6 +97,8 @@ final class TaskbarModel: ObservableObject {
     /// windows keep their desktop.
     private var lastSeenSpaces: [pid_t: Set<UInt64>] = [:]
     private var lastSeenWindowSpaces: [CGWindowID: Set<UInt64>] = [:]
+    /// Whether each app (by bundle path) is made for the menu bar; see `refresh`.
+    private var menuBarApps: [String: Bool] = [:]
     private var hiddenForDesktop: [NSRunningApplication] = []
     private var desktopToggledAt = Date.distantPast
 
@@ -164,9 +166,17 @@ final class TaskbarModel: ObservableObject {
     func refresh() {
         let workspace = NSWorkspace.shared
         let frontPID = workspace.frontmostApplication?.processIdentifier
-        let running = workspace.runningApplications
+        let candidates = workspace.runningApplications
             .filter { $0.activationPolicy == .regular && $0.processIdentifier != myPID && !$0.isTerminated }
             .sorted { ($0.launchDate ?? .distantPast) < ($1.launchDate ?? .distantPast) }
+        let windows = Spaces.isAvailable ? Spaces.windows(of: Set(candidates.map(\.processIdentifier))) : []
+
+        // Menu bar apps such as Tailscale turn into ordinary apps while a window
+        // is open, and some stay that way after it closes, hidden. They get a
+        // button only while you can see a window of theirs, or it's minimized.
+        let running = candidates.filter { app in
+            !Spaces.isAvailable || !isMenuBarApp(app) || hasOpenWindow(app, windows: windows)
+        }
 
         // Running apps in button order: pinned ones in pin order, then the rest by launch time.
         // Pinned apps that aren't running become launchers at the left.
@@ -188,7 +198,7 @@ final class TaskbarModel: ObservableObject {
 
         let newGroups: [DesktopGroup]
         if Spaces.isAvailable {
-            newGroups = groupByDesktop(ordered, pinnedPIDs: pinnedPIDs, frontPID: frontPID)
+            newGroups = groupByDesktop(ordered, windows: windows, pinnedPIDs: pinnedPIDs, frontPID: frontPID)
         } else {
             let items = ordered.map {
                 makeItem(id: "pid:\($0.processIdentifier)", url: $0.bundleURL, app: $0,
@@ -218,11 +228,31 @@ final class TaskbarModel: ObservableObject {
         "com.vivaldi.Vivaldi", "app.zen-browser.zen", "org.chromium.Chromium",
     ]
 
-    private func groupByDesktop(_ apps: [NSRunningApplication], pinnedPIDs: Set<pid_t>, frontPID: pid_t?) -> [DesktopGroup] {
+    private func isMenuBarApp(_ app: NSRunningApplication) -> Bool {
+        guard let url = app.bundleURL else { return false }
+        if let known = menuBarApps[url.path] { return known }
+        let isMenuBar = AppKind.isMenuBarOrBackground(Bundle(url: url)?.infoDictionary)
+        menuBarApps[url.path] = isMenuBar
+        return isMenuBar
+    }
+
+    private func hasOpenWindow(_ app: NSRunningApplication, windows: [SpaceWindow]) -> Bool {
+        guard !app.isHidden else { return false }
+        let own = windows.filter { $0.pid == app.processIdentifier }
+        if own.isEmpty { return false }
+        if own.contains(where: { !$0.spaces.isEmpty }) { return true }
+        // On no desktop: minimized, or closed but kept for later, which only
+        // Accessibility can tell apart. Without it, keep the button.
+        guard WindowManager.isTrusted else { return true }
+        return WindowManager.windows(of: app).contains { $0.isMinimized }
+    }
+
+    private func groupByDesktop(_ apps: [NSRunningApplication], windows allWindows: [SpaceWindow],
+                                pinnedPIDs: Set<pid_t>, frontPID: pid_t?) -> [DesktopGroup] {
         let spaces = Spaces.all()
         let knownSpaces = Set(spaces.map(\.id))
         let runningPIDs = Set(apps.map(\.processIdentifier))
-        let windows = Spaces.windows(of: runningPIDs)
+        let windows = allWindows.filter { runningPIDs.contains($0.pid) }
         let showTitles = Spaces.canReadTitles
 
         // Minimized windows and hidden apps' windows are on no desktop, so each
@@ -407,6 +437,26 @@ final class TaskbarModel: ObservableObject {
     func closePopups() {
         StartMenuController.shared.close(reason: "taskbar action")
         FlyoutController.shared.closeUnpinned()
+    }
+
+    /// Files dragged over a button for a moment: bring its app or window forward,
+    /// so they can be dropped into it, as on Windows. Never opens or hides anything.
+    func bringForward(_ item: TaskItem) {
+        guard let app = item.app, !app.isTerminated else { return }
+        if item.isActive && app.isActive && !app.isHidden { return }
+        click(item)
+    }
+
+    /// Files dropped on a button: open them with that app, as the Dock does.
+    func open(_ files: [URL], with item: TaskItem) -> Bool {
+        guard !files.isEmpty, let appURL = item.app?.bundleURL ?? item.url else { return false }
+        closePopups()
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.open(files, withApplicationAt: appURL, configuration: configuration) { _, error in
+            if let error { TaskbarLog.write("Couldn't open \(files.count) file(s) with \(appURL.lastPathComponent): \(error.localizedDescription)") }
+        }
+        return true
     }
 
     func click(_ item: TaskItem) {

@@ -60,18 +60,29 @@ struct MouseCatcher: NSViewRepresentable {
     var onScroll: ((NSEvent) -> Void)? = nil
     /// Like onHover, with the view, e.g. to place a popup next to it.
     var onHoverView: ((Bool, NSView) -> Void)? = nil
+    /// Set to take files dropped on it; returns whether it used them.
+    var onDropFiles: (([URL]) -> Bool)? = nil
+    /// Called once files have been held over it for a moment.
+    var onDragHold: (() -> Void)? = nil
+    /// Files are being dragged over it, or have left.
+    var onDragOver: ((Bool) -> Void)? = nil
 
     func makeNSView(context: Context) -> MouseCatcherView { MouseCatcherView() }
 
     func updateNSView(_ view: MouseCatcherView, context: Context) {
+        view.trayWidget = context.environment.trayWidget
         view.onClick = onClick
         view.onHover = onHover
         view.onPress = onPress
         view.menuProvider = menu
         view.onScroll = onScroll
         view.onHoverView = onHoverView
+        view.onDropFiles = onDropFiles
+        view.onDragHold = onDragHold
+        view.onDragOver = onDragOver
         view.toolTip = tooltip
         view.spokenLabel = label ?? tooltip
+        view.updateDragTypes()
     }
 }
 
@@ -82,8 +93,21 @@ final class MouseCatcherView: NSView {
     var menuProvider: (() -> NSMenu?)?
     var onScroll: ((NSEvent) -> Void)?
     var onHoverView: ((Bool, NSView) -> Void)?
+    var onDropFiles: (([URL]) -> Bool)?
+    var onDragHold: (() -> Void)?
+    var onDragOver: ((Bool) -> Void)?
     var spokenLabel: String?
+    /// Set inside a tray widget's button, so the widget can be dragged (see TrayDrag).
+    var trayWidget: TrayWidget?
     private var trackingArea: NSTrackingArea?
+    private var holdTimer: Timer?
+    private var clickCancelled = false
+
+    /// The press became a drag: let go without clicking.
+    func cancelClick() {
+        clickCancelled = true
+        onPress?(false)
+    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -143,11 +167,16 @@ final class MouseCatcherView: NSView {
             showMenu(for: event)
             return
         }
+        clickCancelled = false
         onPress?(true)
     }
 
     override func mouseUp(with event: NSEvent) {
         onPress?(false)
+        if clickCancelled {
+            clickCancelled = false
+            return
+        }
         guard !event.modifierFlags.contains(.control) else { return }
         if bounds.contains(convert(event.locationInWindow, from: nil)) {
             onClick?(self)
@@ -161,6 +190,56 @@ final class MouseCatcherView: NSView {
     private func showMenu(for event: NSEvent) {
         guard let menu = menuProvider?() else { return }
         NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
+
+    // MARK: Dropping files
+
+    func updateDragTypes() {
+        let wanted = onDropFiles != nil || onDragHold != nil
+        if wanted, registeredDraggedTypes.isEmpty {
+            registerForDraggedTypes([.fileURL])
+        } else if !wanted, !registeredDraggedTypes.isEmpty {
+            unregisterDraggedTypes()
+        }
+    }
+
+    private func files(in info: NSDraggingInfo) -> [URL] {
+        info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard !files(in: sender).isEmpty else { return [] }
+        onDragOver?(true)
+        holdTimer?.invalidate()
+        if let onDragHold {
+            holdTimer = Timer.scheduledTimer(withTimeInterval: 0.7, repeats: false) { _ in
+                MainActor.assumeIsolated { onDragHold() }
+            }
+        }
+        // Generic, not copy or move: the files stay where they are, and the
+        // app or the Trash deals with them.
+        return onDropFiles != nil ? .generic : []
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        onDropFiles != nil && !files(in: sender).isEmpty ? .generic : []
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) { endDrag() }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) { endDrag() }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        endDrag()
+        guard let onDropFiles else { return false }
+        let urls = files(in: sender)
+        return !urls.isEmpty && onDropFiles(urls)
+    }
+
+    private func endDrag() {
+        holdTimer?.invalidate()
+        holdTimer = nil
+        onDragOver?(false)
     }
 }
 

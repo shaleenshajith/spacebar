@@ -12,6 +12,7 @@ enum Lucide: String, CaseIterable {
     case appWindowMac = "app-window-mac"
     case calculator
     case chevronLeft = "chevron-left"
+    case chevronUp = "chevron-up"
     case chevronRight = "chevron-right"
     case circle
     case circleCheck = "circle-check"
@@ -45,6 +46,7 @@ enum Lucide: String, CaseIterable {
     case minus
     case moon
     case music
+    case octagonX = "octagon-x"
     case rotateCcw = "rotate-ccw"
     case search
     case settings
@@ -52,6 +54,26 @@ enum Lucide: String, CaseIterable {
     case skipForward = "skip-forward"
     case sun
     case sunMoon = "sun-moon"
+    case cloud
+    case cloudSun = "cloud-sun"
+    case cloudMoon = "cloud-moon"
+    case cloudFog = "cloud-fog"
+    case cloudDrizzle = "cloud-drizzle"
+    case cloudRain = "cloud-rain"
+    case cloudSnow = "cloud-snow"
+    case cloudLightning = "cloud-lightning"
+    case cloudOff = "cloud-off"
+    case wind
+    case droplet
+    case mapPin = "map-pin"
+    case sunrise
+    case sunset
+    case scanQrCode = "scan-qr-code"
+    case monitor
+    case squareDashedMousePointer = "square-dashed-mouse-pointer"
+    case clipboardPaste = "clipboard-paste"
+    case externalLink = "external-link"
+    case check
 
     private static let speaker = """
         <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
@@ -78,6 +100,7 @@ enum Lucide: String, CaseIterable {
             <path d="M8 18h.01" />
             """
         case .chevronLeft: return #"<path d="m15 18-6-6 6-6" />"#
+        case .chevronUp: return #"<path d="m18 15-6-6-6 6" />"#
         case .chevronRight: return #"<path d="m9 18 6-6-6-6" />"#
         case .circle: return #"<circle cx="12" cy="12" r="10" />"#
         case .circleCheck: return """
@@ -215,6 +238,11 @@ enum Lucide: String, CaseIterable {
             <circle cx="18" cy="16" r="3" />
             <circle cx="6" cy="19" r="3" />
             """
+        case .octagonX: return """
+            <path d="m15 9-6 6" />
+            <path d="M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z" />
+            <path d="m9 9 6 6" />
+            """
         case .rotateCcw: return """
             <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
             <path d="M3 3v5h5" />
@@ -253,6 +281,127 @@ enum Lucide: String, CaseIterable {
             <path d="m19 5-1.256 1.256" />
             <path d="M20 12h2" />
             """
+        case .cloud: return #"<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9" />"#
+        case .cloudSun: return """
+            <path d="M12 2v2" />
+            <path d="m4.93 4.93 1.41 1.41" />
+            <path d="M20 12h2" />
+            <path d="m19.07 4.93-1.41 1.41" />
+            <path d="M15.947 12.65a4 4 0 0 0-5.925-4.128" />
+            <path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6" />
+            """
+        case .cloudMoon: return """
+            <path d="M13 16a3 3 0 0 1 0 6H7a5 5 0 1 1 4.9-6z" />
+            <path d="M18.376 14.512a6 6 0 0 0 3.461-4.127c.148-.625-.659-.97-1.248-.714a4 4 0 0 1-5.259-5.26c.255-.589-.09-1.395-.716-1.248a6 6 0 0 0-4.594 5.36" />
+            """
+        case .cloudFog: return """
+            <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" />
+            <path d="M16 17H7" />
+            <path d="M17 21H9" />
+            """
+        case .cloudDrizzle: return """
+            <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" />
+            <path d="M8 19v1" />
+            <path d="M8 14v1" />
+            <path d="M16 19v1" />
+            <path d="M16 14v1" />
+            <path d="M12 21v1" />
+            <path d="M12 16v1" />
+            """
+        case .cloudRain: return """
+            <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" />
+            <path d="M16 14v6" />
+            <path d="M8 14v6" />
+            <path d="M12 16v6" />
+            """
+        case .cloudSnow: return """
+            <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" />
+            <path d="M8 15h.01" />
+            <path d="M8 19h.01" />
+            <path d="M12 17h.01" />
+            <path d="M12 21h.01" />
+            <path d="M16 15h.01" />
+            <path d="M16 19h.01" />
+            """
+        case .cloudLightning: return """
+            <path d="M6 16.326A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.973" />
+            <path d="m13 12-3 5h4l-3 5" />
+            """
+        case .cloudOff: return """
+            <path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057" />
+            <path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78" />
+            <path d="m2 2 20 20" />
+            """
+        case .wind: return """
+            <path d="M12.8 19.6A2 2 0 1 0 14 16H2" />
+            <path d="M17.5 8a2.5 2.5 0 1 1 2 4H2" />
+            <path d="M9.8 4.4A2 2 0 1 1 11 8H2" />
+            """
+        case .droplet: return #"<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5S5 13 5 15a7 7 0 0 0 7 7" />"#
+        case .mapPin: return """
+            <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" />
+            <circle cx="12" cy="10" r="3" />
+            """
+        case .sunrise: return """
+            <path d="M12 3v6" />
+            <path d="M16 17a4 4 0 0 0-8 0" />
+            <path d="m19.07 9.93-1.41 1.41" />
+            <path d="M2 17h2" />
+            <path d="M20 17h2" />
+            <path d="M22 21H2" />
+            <path d="m4.93 9.93 1.41 1.41" />
+            <path d="m9 6 3-3 3 3" />
+            """
+        case .sunset: return """
+            <path d="M12 9V3" />
+            <path d="m15 6-3 3-3-3" />
+            <path d="M16 17a4 4 0 0 0-8 0" />
+            <path d="m19.07 9.93-1.41 1.41" />
+            <path d="M2 17h2" />
+            <path d="M20 17h2" />
+            <path d="M22 21H2" />
+            <path d="m4.93 9.93 1.41 1.41" />
+            """
+        case .scanQrCode: return """
+            <path d="M17 12v4a1 1 0 0 1-1 1h-4" />
+            <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+            <path d="M17 8V7" />
+            <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+            <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+            <path d="M7 17h.01" />
+            <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+            <rect x="7" y="7" width="5" height="5" rx="1" />
+            """
+        case .monitor: return """
+            <rect width="20" height="14" x="2" y="3" rx="2" />
+            <line x1="8" x2="16" y1="21" y2="21" />
+            <line x1="12" x2="12" y1="17" y2="21" />
+            """
+        case .squareDashedMousePointer: return """
+            <path d="M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033z" />
+            <path d="M5 3a2 2 0 0 0-2 2" />
+            <path d="M19 3a2 2 0 0 1 2 2" />
+            <path d="M5 21a2 2 0 0 1-2-2" />
+            <path d="M9 3h1" />
+            <path d="M9 21h2" />
+            <path d="M14 3h1" />
+            <path d="M3 9v1" />
+            <path d="M21 9v2" />
+            <path d="M3 14v1" />
+            """
+        case .clipboardPaste: return """
+            <path d="M12 14h8" />
+            <path d="M16 4h2a2 2 0 0 1 2 2v2.37" />
+            <path d="m17 17 3-3-3-3" />
+            <path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-.37" />
+            <rect x="8" y="2" width="8" height="4" rx="1" />
+            """
+        case .externalLink: return """
+            <path d="M15 3h6v6" />
+            <path d="M10 14 21 3" />
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+            """
+        case .check: return #"<path d="M20 6 9 17l-5-5" />"#
         }
     }
 }

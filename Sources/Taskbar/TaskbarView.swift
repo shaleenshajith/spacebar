@@ -7,8 +7,11 @@ enum TaskbarMetrics {
     static let buttonHeight: CGFloat = 28
     static let iconSize: CGFloat = 20
 
-    /// The clock, Show Desktop and some room, plus 32 points per widget.
-    static func trayWidth(widgets: Int) -> CGFloat { 162 + CGFloat(widgets) * 32 }
+    /// The clock, Show Desktop and some room, plus each widget's button, and
+    /// the arrow to the hidden widgets if there are any.
+    static func trayWidth(widgets: [TrayWidget], anyHidden: Bool = false) -> CGFloat {
+        widgets.reduce(anyHidden ? 184 : 162) { $0 + $1.trayWidth }
+    }
 
     /// Matches the strip macOS keeps free for the Dock, when that's in use
     /// (see DockReserve), so windows stop exactly at the taskbar's edge.
@@ -55,15 +58,28 @@ final class TaskbarPanel: NSPanel {
         switch event.type {
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
             PreviewController.shared.hide()
-            TaskbarPress.closedStartMenu = StartMenuController.shared.isOpen
-            TaskbarPress.closedFlyouts = FlyoutController.shared.unpinnedOpen
+            let flyouts = FlyoutController.shared
+            let start = StartMenuController.shared
+            // A click on a hover button pins its flyout, so the press leaves that one open.
+            let kept: Set<FlyoutController.Kind> = event.type == .leftMouseDown
+                ? Set([flyouts.hoveredButton].compactMap { $0 }) : []
+            // Likewise a click on the Start button keeps the menu it opened by hovering.
+            let keepStart = event.type == .leftMouseDown && start.isPeeking && start.isButtonHovered
+            TaskbarPress.closedStartMenu = start.isOpen && !keepStart
+            TaskbarPress.closedFlyouts = flyouts.unpinnedOpen.subtracting(kept)
             TaskbarPress.closedLauncher = DesktopLauncher.shared.isOpen
             DesktopLauncher.shared.close()
-            StartMenuController.shared.close(reason: "taskbar clicked")
-            FlyoutController.shared.closeUnpinned()
+            if !keepStart { start.close(reason: "taskbar clicked") }
+            flyouts.closeUnpinned(except: kept)
+            if event.type == .leftMouseDown { TrayDrag.shared.press(event, in: self) }
+            super.sendEvent(event)
+        case .leftMouseDragged:
+            // Dragging a widget moves it, and goes no further.
+            if TrayDrag.shared.drag(event, in: self) { return }
             super.sendEvent(event)
         case .leftMouseUp, .rightMouseUp, .otherMouseUp:
             super.sendEvent(event)
+            if event.type == .leftMouseUp { TrayDrag.shared.release() }
             TaskbarPress.reset()
         default:
             super.sendEvent(event)
@@ -132,7 +148,7 @@ struct TaskbarView: View {
     }
 
     var body: some View {
-        let trayWidth = TaskbarMetrics.trayWidth(widgets: widgets.shown.count)
+        let trayWidth = TaskbarMetrics.trayWidth(widgets: widgets.shown, anyHidden: !widgets.hiddenInOrder.isEmpty)
         ZStack(alignment: .top) {
             Color(nsColor: .taskbarBackground)
             MouseCatcher(menu: { model.taskbarMenu() })
@@ -293,7 +309,10 @@ struct StartButton: View {
     var body: some View {
         LucideIcon(.grip, size: 18, weight: 2.5, filled: true)   // filled keeps the dots solid
             .foregroundStyle(colorScheme == .dark ? Color.white : Color.primary)
-            .frame(width: 34, height: TaskbarMetrics.buttonHeight)
+            // As wide as Home and Trash; the dots sit as the house and bin do in
+            // theirs, so the gaps between the three icons are even.
+            .offset(x: 0.5)
+            .frame(width: 30, height: TaskbarMetrics.buttonHeight)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(Color.primary.opacity(hover ? 0.09 : 0))
@@ -302,11 +321,13 @@ struct StartButton: View {
             .animation(.easeOut(duration: 0.12), value: pressed)
             .overlay(
                 MouseCatcher(
-                    tooltip: StartHotKeys.shared.homeKeyEnabled ? "Start (Home or ⌃⎋)" : "Start (⌃⎋)",
+                    // Resting the pointer on it opens the menu, so the shortcut is only for VoiceOver.
+                    label: StartHotKeys.shared.homeKeyEnabled ? "Start (Home or ⌃⎋)" : "Start (⌃⎋)",
                     onClick: open,
                     onHover: { hover = $0 },
                     onPress: { pressed = $0 },
-                    menu: menu
+                    menu: menu,
+                    onHoverView: { inside, view in StartMenuController.shared.hoverButton(inside: inside, view: view) }
                 )
             )
     }
@@ -317,25 +338,43 @@ struct TrayFlyoutButton<Icon: View>: View {
     let kind: FlyoutController.Kind
     let tooltip: String
     let menu: () -> NSMenu
+    /// Nil to fit what it shows, as text does, at least as wide as an icon's button.
+    var width: CGFloat? = 30
     @ViewBuilder let icon: () -> Icon
     @State private var hover = false
 
     var body: some View {
         icon()
-            .frame(width: 30, height: TaskbarMetrics.buttonHeight)
+            .padding(.horizontal, width == nil ? 7 : 0)
+            .frame(minWidth: width == nil ? 30 : nil)
+            .frame(width: width, height: TaskbarMetrics.buttonHeight)
             .background(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .fill(Color.primary.opacity(hover ? 0.08 : 0))
             )
             .overlay(
                 MouseCatcher(
-                    tooltip: tooltip,
-                    onClick: { view in FlyoutController.shared.toggle(kind, on: view.window?.screen) },
+                    // Rest the pointer on it to peek at the flyout, and click to pin
+                    // it open. The tooltip is then only for VoiceOver: the flyout says more.
+                    tooltip: opensOnHover ? nil : tooltip,
+                    label: tooltip,
+                    onClick: { view in
+                        if opensOnHover {
+                            FlyoutController.shared.clickHoverButton(kind, on: view.window?.screen)
+                        } else {
+                            FlyoutController.shared.toggle(kind, on: view.window?.screen)
+                        }
+                    },
                     onHover: { hover = $0 },
-                    menu: menu
+                    menu: menu,
+                    onHoverView: opensOnHover ? { inside, view in
+                        FlyoutController.shared.hoverButton(kind, inside: inside, view: view)
+                    } : nil
                 )
             )
     }
+
+    private var opensOnHover: Bool { FlyoutController.hoverKinds.contains(kind) }
 }
 
 /// A number (or a dot) in a small capsule on an icon's corner.
@@ -440,6 +479,7 @@ struct TaskButton: View {
     @ObservedObject private var responsiveness = AppResponsiveness.shared
     @State private var hover = false
     @State private var pressed = false
+    @State private var dragOver = false
 
     /// Space between the button's edge and its icon.
     private var inset: CGFloat { style == .flat ? 8 : 6 }
@@ -452,8 +492,8 @@ struct TaskButton: View {
     }
 
     private var fill: Double {
-        if item.isActive { return hover ? 0.14 : 0.10 }
-        return hover ? 0.06 : 0
+        if item.isActive { return hover || dragOver ? 0.14 : 0.10 }
+        return hover || dragOver ? 0.06 : 0
     }
 
     /// For VoiceOver: the tooltip, with the badge and state.
@@ -543,7 +583,11 @@ struct TaskButton: View {
                     PreviewController.shared.hide()
                     return model.menu(for: item)
                 },
-                onHoverView: { inside, view in PreviewController.shared.hover(item, over: view, inside: inside) }
+                onHoverView: { inside, view in PreviewController.shared.hover(item, over: view, inside: inside) },
+                // Drop files to open them with the app; hold them here to bring it forward.
+                onDropFiles: { model.open($0, with: item) },
+                onDragHold: { model.bringForward(item) },
+                onDragOver: { dragOver = $0 }
             )
         )
         .overlay(alignment: .trailing) {
@@ -566,13 +610,106 @@ struct TrayView: View {
     var body: some View {
         HStack(spacing: 2) {
             Spacer(minLength: 0)
+            if !widgets.hiddenInOrder.isEmpty {
+                HiddenWidgetsButton(menu: { model.taskbarMenu() })
+            }
             ForEach(widgets.shown) { widget in
-                TrayWidgetButton(widget: widget, menu: { model.taskbarMenu() })
+                let dragged = widgets.dragging == widget
+                TrayWidgetButton(widget: widget, menu: { widgets.menu(for: widget, taskbar: model.taskbarMenu()) })
+                    .environment(\.trayWidget, widget)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Color.primary.opacity(dragged ? 0.14 : 0))
+                    )
+                    .scaleEffect(dragged ? 1.08 : 1)
+                    .zIndex(dragged ? 1 : 0)
             }
             ClockButton(menu: { model.taskbarMenu() })
             ShowDesktopButton(model: model)
         }
         .frame(maxHeight: .infinity)
+        .animation(.easeOut(duration: 0.15), value: widgets.shown)
+        .animation(.easeOut(duration: 0.12), value: widgets.dragging)
+    }
+}
+
+extension EnvironmentValues {
+    /// The tray widget a button belongs to, for dragging it (see TrayDrag).
+    var trayWidget: TrayWidget? {
+        get { self[TrayWidgetKey.self] }
+        set { self[TrayWidgetKey.self] = newValue }
+    }
+}
+
+private struct TrayWidgetKey: EnvironmentKey {
+    static let defaultValue: TrayWidget? = nil
+}
+
+/// Dragging a widget along the tray to move it. The taskbar window passes its
+/// mouse events here first (see TaskbarPanel.sendEvent): a press on a widget
+/// that moves sideways becomes a drag rather than a click, and the widget
+/// changes places as the pointer passes the middle of its neighbours.
+@MainActor
+final class TrayDrag {
+    static let shared = TrayDrag()
+
+    private weak var pressed: MouseCatcherView?
+    private var start: NSPoint = .zero
+    private var isDragging = false
+
+    func press(_ event: NSEvent, in window: NSWindow) {
+        finish()
+        var view = window.contentView?.hitTest(event.locationInWindow)
+        while let current = view, !(current is MouseCatcherView) { view = current.superview }
+        guard let catcher = view as? MouseCatcherView, catcher.trayWidget != nil else { return }
+        pressed = catcher
+        start = event.locationInWindow
+    }
+
+    /// True while a widget is being dragged, so the event goes no further.
+    func drag(_ event: NSEvent, in window: NSWindow) -> Bool {
+        guard let pressed, let widget = pressed.trayWidget else { return false }
+        let point = event.locationInWindow
+        if !isDragging {
+            guard abs(point.x - start.x) > 4 else { return false }
+            isDragging = true
+            pressed.cancelClick()
+            FlyoutController.shared.closeUnpinned()
+            PreviewController.shared.hide()
+            NSCursor.closedHand.push()
+            TrayWidgets.shared.dragging = widget
+        }
+        guard let content = window.contentView else { return true }
+        var middles: [TrayWidget: (minX: CGFloat, maxX: CGFloat)] = [:]
+        Self.collect(in: content) { catcher, other in
+            let frame = catcher.convert(catcher.bounds, to: nil)
+            let known = middles[other]
+            middles[other] = (min(known?.minX ?? frame.minX, frame.minX), max(known?.maxX ?? frame.maxX, frame.maxX))
+        }
+        let others = middles.filter { $0.key != widget }.map { (widget: $0.key, midX: ($0.value.minX + $0.value.maxX) / 2) }
+        TrayWidgets.shared.move(widget, before: TrayWidgets.dropTarget(pointerX: point.x, others: others))
+        return true
+    }
+
+    func release() { finish() }
+
+    private func finish() {
+        if isDragging {
+            NSCursor.pop()
+            TrayWidgets.shared.dragging = nil
+        }
+        isDragging = false
+        pressed = nil
+    }
+
+    /// Every widget button's mouse catcher under `view`.
+    private static func collect(in view: NSView, _ found: (MouseCatcherView, TrayWidget) -> Void) {
+        for subview in view.subviews {
+            if let catcher = subview as? MouseCatcherView, let widget = catcher.trayWidget, !catcher.isHidden {
+                found(catcher, widget)
+            }
+            collect(in: subview, found)
+        }
     }
 }
 
@@ -590,7 +727,11 @@ struct TrayWidgetButton: View {
         case .timer: CountdownButton(menu: menu)
         case .keepAwake: KeepAwakeButton(menu: menu)
         case .appearance: AppearanceButton(menu: menu)
-        case .clipboard, .screenTime, .device, .snake, .media:
+        case .forceQuit: ForceQuitButton(menu: menu)
+        case .system: SystemMonitorButton(menu: menu)
+        case .weather: WeatherButton(menu: menu)
+        case .screenTime: ScreenTimeButton(menu: menu)
+        case .clipboard, .device, .snake, .media, .scanner:
             if let kind = FlyoutController.Kind(rawValue: widget.rawValue) {
                 TrayFlyoutButton(kind: kind, tooltip: widget.name, menu: menu) {
                     LucideIcon(widget.icon, size: 17)
@@ -677,8 +818,9 @@ struct VolumeButton: View {
             )
             .overlay(
                 MouseCatcher(
-                    tooltip: volume.isMuted ? "Volume: muted" : "Volume: \(volume.percent)%",
-                    onClick: { view in FlyoutController.shared.toggle(.volume, on: view.window?.screen) },
+                    // Rest the pointer on it for the slider; click to pin it open.
+                    label: volume.isMuted ? "Volume: muted" : "Volume: \(volume.percent)%",
+                    onClick: { view in FlyoutController.shared.clickHoverButton(.volume, on: view.window?.screen) },
                     onHover: { hover = $0 },
                     menu: menu,
                     onScroll: { event in
@@ -687,7 +829,8 @@ struct VolumeButton: View {
                         if event.isDirectionInvertedFromDevice { delta = -delta }
                         let step = event.hasPreciseScrollingDeltas ? delta * 0.004 : delta * 0.05
                         volume.nudge(by: Float(step))
-                    }
+                    },
+                    onHoverView: { inside, view in FlyoutController.shared.hoverButton(.volume, inside: inside, view: view) }
                 )
             )
     }
@@ -715,10 +858,12 @@ struct ClockButton: View {
             )
             .overlay(
                 MouseCatcher(
-                    tooltip: context.date.formatted(date: .complete, time: .omitted),
-                    onClick: { view in FlyoutController.shared.toggle(.calendar, on: view.window?.screen) },
+                    // Rest the pointer on it for the calendar, which shows the full date; click to pin it.
+                    label: context.date.formatted(date: .complete, time: .omitted),
+                    onClick: { view in FlyoutController.shared.clickHoverButton(.calendar, on: view.window?.screen) },
                     onHover: { hover = $0 },
-                    menu: menu
+                    menu: menu,
+                    onHoverView: { inside, view in FlyoutController.shared.hoverButton(.calendar, inside: inside, view: view) }
                 )
             )
         }

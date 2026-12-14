@@ -13,6 +13,8 @@ enum TaskbarApp {
             DockReserve.restoreAfterUnexpectedExit()
             return
         }
+        // Settings to or from a file, before anything reads them (see SharedSettings).
+        guard SharedSettings.handleCommandLine() else { return }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
@@ -37,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         TrashWatcher.start()
         taskbars.rebuild()
         TrayWidgets.shared.startServices()
+        CopyNote.shared.start()
         DockBadges.shared.start()
         AppResponsiveness.shared.start()
 

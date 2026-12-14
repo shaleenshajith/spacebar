@@ -55,10 +55,12 @@ final class PopupPanel: NSPanel {
 
 @MainActor
 enum Popup {
-    static func show(_ panel: PopupPanel, at target: NSRect) {
+    /// `takesFocus: false` shows it without taking the keyboard, as when
+    /// resting the pointer on a button opens it.
+    static func show(_ panel: PopupPanel, at target: NSRect, takesFocus: Bool = true) {
         panel.setFrame(target.offsetBy(dx: 0, dy: -14), display: false)
         panel.alphaValue = 0
-        panel.makeKeyAndOrderFront(nil)
+        if takesFocus { panel.makeKeyAndOrderFront(nil) } else { panel.orderFront(nil) }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.16
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -98,32 +100,40 @@ struct PopupBackground: View {
 
 // MARK: - Flyouts from the tray
 
-/// Which flyouts are pinned. A pinned flyout stays open when you click
-/// elsewhere, and closes only when you click its taskbar button again.
-/// Kept between launches.
+/// Which flyouts are pinned: clicked open, or pinned with the pin in their
+/// corner. A pinned flyout stays open when you click elsewhere, until its
+/// button is clicked again or Esc. Only while it's open (see FlyoutController.close).
 @MainActor
 final class FlyoutPins: ObservableObject {
     static let shared = FlyoutPins()
-    private static let key = "pinnedFlyouts"
 
-    @Published private(set) var pinned: Set<String>
+    @Published private(set) var pinned: Set<String> = []
 
     private init() {
-        pinned = Set(UserDefaults.standard.stringArray(forKey: Self.key) ?? [])
+        // Before 1.4 the calendar's pin was kept between launches.
+        UserDefaults.standard.removeObject(forKey: "pinnedFlyouts")
     }
 
     func isPinned(_ kind: FlyoutController.Kind) -> Bool { pinned.contains(kind.rawValue) }
 
     func toggle(_ kind: FlyoutController.Kind) {
         if isPinned(kind) { pinned.remove(kind.rawValue) } else { pinned.insert(kind.rawValue) }
-        UserDefaults.standard.set(Array(pinned).sorted(), forKey: Self.key)
     }
 }
 
 @MainActor
 final class FlyoutController {
-    /// Named as the tray widgets are (see TrayWidget), plus the calendar.
-    enum Kind: String { case calendar, volume, calculator, stopwatch, todo, clipboard, timer, keepAwake, media, snake, screenTime, device }
+    /// Named as the tray widgets are (see TrayWidget), plus the calendar, the
+    /// Home button's favourites and the hidden widgets.
+    enum Kind: String, CaseIterable {
+        case calendar, volume, calculator, stopwatch, todo, clipboard, timer, keepAwake, media, snake, screenTime, device
+        case system, weather, forceQuit, scanner, home, hiddenWidgets
+    }
+
+    /// Every flyout opens when the pointer rests on its button and closes when
+    /// it leaves. A click on the button pins it open; another click, or Esc,
+    /// closes it. Except Home, whose click opens the home folder.
+    static let hoverKinds = Set(Kind.allCases)
 
     static let shared = FlyoutController()
 
@@ -136,10 +146,25 @@ final class FlyoutController {
     private var outsideClickMonitor: Any?
     private var lastDismiss: [Kind: Date] = [:]
 
+    /// The hover button under the pointer. A press on it leaves its own flyout
+    /// open (see TaskbarPanel.sendEvent), so the click can pin it.
+    private(set) var hoveredButton: Kind?
+    private var hoverButtonFrames: [Kind: NSRect] = [:]
+    private var hoverScreen: NSScreen?
+    private var hoverDelay: Timer?
+    /// Opened by hovering, and so closing when the pointer leaves.
+    private var peeking: Set<Kind> = []
+    private var pointerLeft: [Kind: Date] = [:]
+    private var peekWatch: Timer?
+
     /// Open flyouts that close when you click elsewhere.
     var unpinnedOpen: Set<Kind> {
         Set(flyouts.keys.filter { !FlyoutPins.shared.isPinned($0) })
     }
+
+    /// One opened some other way than by hovering, and not pinned: a Start menu
+    /// that's only peeking shouldn't close it.
+    var hasUnpinnedOpenedOnPurpose: Bool { !unpinnedOpen.subtracting(peeking).isEmpty }
 
     /// Opens or closes a flyout. Flyouts open above the tray, at the right edge,
     /// to the left of any that are pinned open.
@@ -161,6 +186,15 @@ final class FlyoutController {
         guard let flyout = flyouts.removeValue(forKey: kind) else { return }
         lastDismiss[kind] = Date()
         if kind == .media { MediaModel.shared.stopWatching() }
+        if kind == .system { SystemMonitorModel.shared.setOpen(false) }
+        if kind == .weather { WeatherModel.shared.isChoosingPlace = false }
+        if kind == .calendar { WorldClockModel.shared.isAdding = false }
+        if Self.hoverKinds.contains(kind) {
+            // Pinned only while open, so the next hover peeks again.
+            if FlyoutPins.shared.isPinned(kind) { FlyoutPins.shared.toggle(kind) }
+            peeking.remove(kind)
+            pointerLeft[kind] = nil
+        }
         if kind == .snake { SnakeModel.shared.pause() }
         flyout.monitors.forEach(NSEvent.removeMonitor)
         Popup.hide(flyout.panel)
@@ -170,9 +204,137 @@ final class FlyoutController {
         }
     }
 
-    /// Closes every flyout except pinned ones.
-    func closeUnpinned() {
-        unpinnedOpen.forEach(close)
+    /// Closes every flyout except pinned ones (and any in `kept`).
+    func closeUnpinned(except kept: Set<Kind> = []) {
+        unpinnedOpen.subtracting(kept).forEach(close)
+    }
+
+    // MARK: Hover
+
+    /// The pointer came onto or left a hover button: after a moment, peek.
+    /// Sooner if another widget is already peeking, so moving along the tray
+    /// goes from one to the next.
+    func hoverButton(_ kind: Kind, inside: Bool, view: NSView) {
+        hoverDelay?.invalidate()
+        hoverDelay = nil
+        guard inside else {
+            if hoveredButton == kind { hoveredButton = nil }
+            return
+        }
+        hoveredButton = kind
+        if let window = view.window {
+            hoverButtonFrames[kind] = window.convertToScreen(view.convert(view.bounds, to: nil))
+        }
+        guard flyouts[kind] == nil else { return }
+        hoverScreen = view.window?.screen
+        let delay = peeking.isEmpty ? 0.3 : 0.15
+        let timer = Timer(timeInterval: delay, repeats: false) { _ in
+            MainActor.assumeIsolated { FlyoutController.shared.peek(kind) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        hoverDelay = timer
+    }
+
+    /// A click on a hover button pins its flyout open, opening it if it isn't;
+    /// a click when it's pinned closes it.
+    func clickHoverButton(_ kind: Kind, on screen: NSScreen?) {
+        hoverDelay?.invalidate()
+        hoverDelay = nil
+        let pins = FlyoutPins.shared
+        if flyouts[kind] != nil {
+            if pins.isPinned(kind) {
+                close(kind)
+            } else {
+                pins.toggle(kind)
+                peeking.remove(kind)
+                // Ready for typing, as in the calculator or To Do.
+                flyouts[kind]?.panel.makeKey()
+            }
+            return
+        }
+        if TaskbarPress.closedFlyouts.contains(kind) { return }
+        guard let screen = screen ?? NSScreen.main else { return }
+        closeUnpinned()
+        open(kind, on: screen)
+        if !pins.isPinned(kind) { pins.toggle(kind) }
+    }
+
+    private func peek(_ kind: Kind) {
+        hoverDelay = nil
+        let start = StartMenuController.shared
+        guard hoveredButton == kind, flyouts[kind] == nil, NSEvent.pressedMouseButtons == 0,
+              !start.isOpen || start.isPeeking, !DesktopLauncher.shared.isOpen,
+              let screen = hoverScreen ?? NSScreen.main else { return }
+        // One peek at a time: this one takes over from the last.
+        peeking.filter { $0 != kind }.forEach(close)
+        open(kind, on: screen, takesFocus: false)
+        peeking.insert(kind)
+        pointerLeft[kind] = nil
+        guard peekWatch == nil else { return }
+        let timer = Timer(timeInterval: 0.1, repeats: true) { _ in
+            MainActor.assumeIsolated { FlyoutController.shared.watchPeeks() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        peekWatch = timer
+    }
+
+    /// Closes a peeking flyout once the pointer has been off both it and its
+    /// button for a moment, long enough to cross the gap between them.
+    private func watchPeeks() {
+        let pointer = NSEvent.mouseLocation
+        // A menu open from the flyout, or a drag, keeps it.
+        let busy = NSEvent.pressedMouseButtons != 0 || RunLoop.current.currentMode == .eventTracking
+        for kind in peeking {
+            guard let panel = flyouts[kind]?.panel, !FlyoutPins.shared.isPinned(kind), !panel.isKeyWindow else {
+                // Closed, pinned, or clicked into, so it now closes as other flyouts do.
+                peeking.remove(kind)
+                pointerLeft[kind] = nil
+                continue
+            }
+            let over = panel.frame.insetBy(dx: -4, dy: -4).contains(pointer)
+                || (hoverButtonFrames[kind]?.insetBy(dx: -2, dy: -2).contains(pointer) ?? false)
+            if over || busy {
+                pointerLeft[kind] = nil
+                continue
+            }
+            let left = pointerLeft[kind] ?? Date()
+            pointerLeft[kind] = left
+            if Date().timeIntervalSince(left) > 0.35 { close(kind) }
+        }
+        if peeking.isEmpty {
+            peekWatch?.invalidate()
+            peekWatch = nil
+        }
+    }
+
+    /// Where something at the bottom right of a screen should end: the screen's
+    /// edge, or just left of the flyouts open there, if it still fits.
+    func freeRightEdge(on screen: NSScreen, gap: CGFloat, width: CGFloat) -> CGFloat {
+        var right = screen.frame.maxX - gap
+        for other in flyouts.values where screen.frame.intersects(other.panel.frame) && other.panel.isVisible {
+            right = min(right, other.panel.frame.minX - gap)
+        }
+        return right - width < screen.frame.minX + gap ? screen.frame.maxX - gap : right
+    }
+
+    /// A widget chosen from the hidden widgets: its flyout opens, ready for
+    /// typing. Not pinned, as it has no button in the tray to close it with:
+    /// clicking elsewhere or Esc does.
+    func openHidden(_ widget: TrayWidget) {
+        let screen = flyouts[.hiddenWidgets]?.panel.screen ?? NSScreen.main
+        close(.hiddenWidgets)
+        guard let kind = Kind(rawValue: widget.rawValue) else {
+            // The Dark Mode Switch has no flyout: choosing it switches.
+            if widget == .appearance { AppearanceSwitch.toggle() }
+            return
+        }
+        if let open = flyouts[kind] {
+            open.panel.makeKey()
+            return
+        }
+        guard let screen else { return }
+        closeUnpinned()
+        open(kind, on: screen)
     }
 
     /// Closes pinned flyouts too, for when the displays change.
@@ -202,7 +364,7 @@ final class FlyoutController {
     /// The calendar's height: the calendar itself, then the world clock.
     static func calendarHeight() -> CGFloat { 350 + WorldClockModel.shared.height }
 
-    private func open(_ kind: Kind, on screen: NSScreen) {
+    private func open(_ kind: Kind, on screen: NSScreen, takesFocus: Bool = true) {
         StartMenuController.shared.close(reason: "flyout opened")
         PreviewController.shared.hide()
         DesktopLauncher.shared.close()
@@ -248,25 +410,52 @@ final class FlyoutController {
             size = NSSize(width: 300, height: 290)
         case .screenTime:
             content = AnyView(ScreenTimeFlyoutView(model: .shared))
-            size = NSSize(width: 300, height: 460)
+            size = NSSize(width: ScreenTimeFlyoutView.width, height: ScreenTimeFlyoutView.height)
         case .device:
             content = AnyView(DeviceFlyoutView(model: .shared))
             size = NSSize(width: 340, height: 440)
+        case .system:
+            SystemMonitorModel.shared.setOpen(true)
+            content = AnyView(SystemMonitorFlyoutView(model: .shared))
+            size = NSSize(width: SystemMonitorFlyoutView.width,
+                          height: SystemMonitorFlyoutView.height(notes: SystemMonitorModel.shared.notes.count))
+        case .forceQuit:
+            content = AnyView(ForceQuitFlyoutView())
+            size = NSSize(width: ForceQuitFlyoutView.width, height: ForceQuitFlyoutView.height(apps: ForceQuitFlyoutView.apps().count))
+        case .scanner:
+            let scanner = CodeScanner.shared
+            content = AnyView(ScannerFlyoutView(model: scanner))
+            size = NSSize(width: ScannerFlyoutView.width,
+                          height: ScannerFlyoutView.height(state: scanner.state, codes: scanner.codes.count))
+        case .weather:
+            WeatherModel.shared.refreshIfStale()
+            content = AnyView(WeatherFlyoutView(model: .shared))
+            size = NSSize(width: WeatherFlyoutView.width, height: WeatherFlyoutView.height)
+        case .home:
+            let favourites = FinderFavourite.all()
+            content = AnyView(HomeFlyoutView(favourites: favourites, close: { [weak self] in self?.close(.home) }))
+            size = NSSize(width: HomeFlyoutView.width, height: HomeFlyoutView.height(favourites: favourites.count))
+        case .hiddenWidgets:
+            let hidden = TrayWidgets.shared.hiddenInOrder
+            content = AnyView(HiddenWidgetsFlyoutView(widgets: hidden))
+            size = HiddenWidgetsFlyoutView.size(count: hidden.count)
         }
 
         // Right edge, or just left of flyouts pinned open on this screen.
         let gap: CGFloat = 6
-        var right = screen.frame.maxX - gap
-        for other in flyouts.values where screen.frame.intersects(other.panel.frame) {
-            right = min(right, other.panel.frame.minX - gap)
-        }
-        if right - size.width < screen.frame.minX + gap { right = screen.frame.maxX - gap }
-        let target = NSRect(
+        let right = freeRightEdge(on: screen, gap: gap, width: size.width)
+        var target = NSRect(
             x: right - size.width,
             y: screen.frame.minY + TaskbarMetrics.height(for: screen) + gap,
             width: size.width,
             height: size.height
         )
+        if kind == .home || kind == .hiddenWidgets, let button = hoverButtonFrames[kind] {
+            // Above its button, not at the tray's end: Home's icons in line with
+            // its own, the hidden widgets centred over the arrow.
+            let left = kind == .home ? button.minX - 5 : button.midX - size.width / 2
+            target.origin.x = min(max(left, screen.frame.minX + gap), screen.frame.maxX - gap - size.width)
+        }
         let panel = PopupPanel(frame: target)
         let host = FirstMouseHostingView(rootView: content)
         host.sizingOptions = []
@@ -288,14 +477,16 @@ final class FlyoutController {
                     todo.draft = ""
                 } else if kind == .clipboard, !ClipboardModel.shared.search.isEmpty {
                     ClipboardModel.shared.search = ""
+                } else if kind == .calendar, worldClock.isAdding, !worldClock.search.isEmpty {
+                    worldClock.search = ""
                 } else if kind == .calendar, worldClock.isAdding {
                     worldClock.isAdding = false
-                    worldClock.search = ""
                 } else if kind == .calendar, let calendar, calendar.showsTimeCalculator, !calendar.timeCalculator.input.isEmpty {
                     calendar.timeCalculator.input = ""
                 } else if kind == .snake, SnakeModel.shared.state == .playing {
                     SnakeModel.shared.pause()
-                } else if !FlyoutPins.shared.isPinned(kind) {
+                } else if !FlyoutPins.shared.isPinned(kind) || Self.hoverKinds.contains(kind) {
+                    // A widget pinned with a click closes with Esc too.
                     self?.close(kind)
                 }
                 return true
@@ -308,8 +499,9 @@ final class FlyoutController {
             case .clipboard:
                 return Self.clipboardKey(event)
             case .calendar:
-                // Arrows page months, unless you're typing.
-                guard let calendar, !calendar.showsTimeCalculator, !WorldClockModel.shared.isAdding else { return false }
+                // Arrows page months, or move through the cities you could add.
+                if WorldClockModel.shared.isAdding { return Self.worldClockKey(event) }
+                guard let calendar, !calendar.showsTimeCalculator else { return false }
                 switch Int(event.keyCode) {
                 case kVK_UpArrow, kVK_PageUp, kVK_LeftArrow:
                     calendar.page(by: -1)
@@ -332,7 +524,7 @@ final class FlyoutController {
             let handled = MainActor.assumeIsolated {
                 // Over the calendar, scrolling pages through months.
                 // (Window coordinates count up from the bottom.)
-                guard !calendar.showsTimeCalculator, let panel,
+                guard !calendar.showsTimeCalculator, !WorldClockModel.shared.isAdding, let panel,
                       event.locationInWindow.y > panel.frame.height - 320 else { return false }
                 calendar.scroll(event)
                 return true
@@ -342,7 +534,7 @@ final class FlyoutController {
             flyout.monitors.append(monitor)
         }
         flyouts[kind] = flyout
-        Popup.show(panel, at: target)
+        Popup.show(panel, at: target, takesFocus: takesFocus)
 
         if outsideClickMonitor == nil {
             outsideClickMonitor = Popup.outsideClickMonitor { [weak self] in
@@ -353,6 +545,23 @@ final class FlyoutController {
 }
 
 extension FlyoutController {
+    /// Adding a world clock: the arrows move through the matches, Return adds one.
+    fileprivate static func worldClockKey(_ event: NSEvent) -> Bool {
+        let model = WorldClockModel.shared
+        guard event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty else { return false }
+        switch Int(event.keyCode) {
+        case kVK_UpArrow:
+            model.moveSelection(by: -1)
+        case kVK_DownArrow:
+            model.moveSelection(by: 1)
+        case kVK_Return, kVK_ANSI_KeypadEnter:
+            model.addSelected()
+        default:
+            return false
+        }
+        return true
+    }
+
     /// Return pastes the first match; ⌘1 to ⌘9 paste that one.
     fileprivate static func clipboardKey(_ event: NSEvent) -> Bool {
         let model = ClipboardModel.shared
@@ -477,10 +686,15 @@ struct CalendarFlyoutView: View {
                 Spacer(minLength: 8)
                 FlyoutIconButton(
                     icon: .clock,
-                    help: state.showsTimeCalculator ? "Back to the calendar" : "Time calculator",
-                    isOn: state.showsTimeCalculator
+                    help: state.showsTimeCalculator && !worldClock.isAdding ? "Back to the calendar" : "Time calculator",
+                    isOn: state.showsTimeCalculator && !worldClock.isAdding
                 ) {
-                    state.showsTimeCalculator.toggle()
+                    if worldClock.isAdding {
+                        worldClock.isAdding = false
+                        state.showsTimeCalculator = true
+                    } else {
+                        state.showsTimeCalculator.toggle()
+                    }
                 }
                 FlyoutPinButton(kind: .calendar)
             }
@@ -492,7 +706,9 @@ struct CalendarFlyoutView: View {
             Divider().opacity(0.6)
 
             Group {
-                if state.showsTimeCalculator {
+                if worldClock.isAdding {
+                    WorldClockSearchView(model: worldClock)
+                } else if state.showsTimeCalculator {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Time Calculator")
                             .font(.system(size: 13, weight: .semibold))

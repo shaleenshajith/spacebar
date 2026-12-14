@@ -181,6 +181,7 @@ final class ClipboardModel: ObservableObject {
             if let image = image(for: entry) { pasteboard.writeObjects([image]) }
         }
         lastChangeCount = pasteboard.changeCount
+        CopyNote.shared.skipCurrent()
         // Up to the top, as if just copied.
         if let index = entries.firstIndex(where: { $0.id == entry.id }) {
             var moved = entries.remove(at: index)

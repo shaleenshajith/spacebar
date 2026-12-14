@@ -4,6 +4,7 @@
 #   ./build.sh run      build, then (re)start it from build/
 #   ./build.sh install  build, copy it to /Applications, then (re)start it from there
 #   ./build.sh dist     build for Apple silicon and Intel, then pack it for sharing in dist/
+#   ./build.sh universal  build for Apple silicon and Intel, without packing (scripts/deploy.sh)
 #   ./build.sh test     build and run the tests in Tests/
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -45,7 +46,7 @@ if [[ "${1:-}" == test ]]; then
   exec build/SpacebarTests
 fi
 
-if [[ "${1:-}" == dist ]]; then
+if [[ "${1:-}" == dist || "${1:-}" == universal ]]; then
   # One binary for both kinds of Mac.
   for arch in arm64 x86_64; do
     echo "▸ Compiling for $arch"

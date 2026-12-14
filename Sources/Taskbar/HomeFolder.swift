@@ -198,7 +198,8 @@ enum FinderScript {
 
 // MARK: - Buttons
 
-/// Next to Start: opens the home folder. Right-click for Finder's favourites.
+/// Next to Start: opens the home folder. Rest the pointer on it, or
+/// right-click, for Finder's favourites.
 struct HomeButton: View {
     @ObservedObject var home = HomeFolder.shared
 
@@ -206,9 +207,122 @@ struct HomeButton: View {
         BarIconButton(
             icon: .house,
             tooltip: { "Open \(home.name)" },
-            onClick: { home.open() },
-            menu: { home.menu() }
+            onClick: {
+                FlyoutController.shared.close(.home)
+                home.open()
+            },
+            menu: { home.menu() },
+            onHoverView: { inside, view in FlyoutController.shared.hoverButton(.home, inside: inside, view: view) }
         )
+    }
+}
+
+/// What resting the pointer on Home shows: its right-click menu, as a flyout,
+/// so it closes when the pointer moves away and a click on Home still opens
+/// the home folder.
+struct HomeFlyoutView: View {
+    let favourites: [FinderFavourite]
+    let close: () -> Void
+    @ObservedObject var home = HomeFolder.shared
+
+    static let width: CGFloat = 230
+    static let rowHeight: CGFloat = 24
+    /// More favourites than this scroll.
+    static let maxRows = 14
+
+    static func height(favourites: Int) -> CGFloat {
+        let list = favourites == 0 ? rowHeight : 22 + CGFloat(min(favourites, maxRows)) * rowHeight
+        return 6 + list + 9 + 2 * rowHeight + 6
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if favourites.isEmpty {
+                HomeMenuRow(title: "Open \(home.name)", symbol: "folder") {
+                    close()
+                    home.open()
+                }
+            } else {
+                Text("Finder Favourites")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .frame(height: 22, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(favourites, id: \.url) { favourite in
+                            HomeMenuRow(title: favourite.name, image: favourite.icon,
+                                        help: (favourite.url.path as NSString).abbreviatingWithTildeInPath) {
+                                close()
+                                favourite.open()
+                            }
+                        }
+                    }
+                }
+                .scrollIndicators(favourites.count > Self.maxRows ? .automatic : .never)
+                .frame(height: CGFloat(min(favourites.count, Self.maxRows)) * Self.rowHeight)
+            }
+            Divider()
+                .padding(.horizontal, 7)
+                .padding(.vertical, 4)
+            HomeMenuRow(title: "Choose Home Folder…", symbol: "folder.badge.gearshape") {
+                close()
+                home.choose()
+            }
+            HomeMenuRow(title: "Use Downloads", checked: home.isDownloads) {
+                home.reset()
+                close()
+            }
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(PopupBackground())
+    }
+}
+
+/// A row that looks and behaves like a menu item.
+private struct HomeMenuRow: View {
+    let title: String
+    var image: NSImage? = nil
+    var symbol: String? = nil
+    var checked = false
+    var help: String? = nil
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Group {
+                    if let image {
+                        Image(nsImage: image).resizable().interpolation(.high)
+                    } else if let symbol {
+                        Image(systemName: symbol).font(.system(size: 12))
+                    } else if checked {
+                        Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold))
+                    }
+                }
+                .frame(width: 16, height: 16)
+                Text(title)
+                    .font(.system(size: 13))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 7)
+            .frame(height: HomeFlyoutView.rowHeight)
+            .foregroundStyle(hover ? Color.white : Color.primary)
+            .background(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(hover ? Color.accentColor : .clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help(help ?? "")
+        .accessibilityAddTraits(checked ? .isSelected : [])
     }
 }
 
@@ -220,7 +334,13 @@ struct BarIconButton: View {
     let tooltip: () -> String
     let onClick: () -> Void
     let menu: () -> NSMenu
+    /// Set to take files dropped on it.
+    var onDropFiles: (([URL]) -> Bool)? = nil
+    /// Set to open something when the pointer rests on it, which then stands
+    /// in for the tooltip.
+    var onHoverView: ((Bool, NSView) -> Void)? = nil
     @State private var hover = false
+    @State private var dragOver = false
     @State private var pressed = false
 
     var body: some View {
@@ -229,17 +349,22 @@ struct BarIconButton: View {
             .frame(width: 30, height: TaskbarMetrics.buttonHeight)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(Color.primary.opacity(hover ? 0.09 : 0))
+                    .fill(dragOver ? Color.accentColor.opacity(0.3) : Color.primary.opacity(hover ? 0.09 : 0))
             )
-            .scaleEffect(pressed ? 0.9 : 1)
+            .scaleEffect(pressed ? 0.9 : dragOver ? 1.08 : 1)
             .animation(.easeOut(duration: 0.12), value: pressed)
+            .animation(.easeOut(duration: 0.12), value: dragOver)
             .overlay(
                 MouseCatcher(
-                    tooltip: tooltip(),
+                    tooltip: onHoverView == nil ? tooltip() : nil,
+                    label: tooltip(),
                     onClick: { _ in onClick() },
                     onHover: { hover = $0 },
                     onPress: { pressed = $0 },
-                    menu: menu
+                    menu: menu,
+                    onHoverView: onHoverView,
+                    onDropFiles: onDropFiles,
+                    onDragOver: { dragOver = $0 }
                 )
             )
     }
